@@ -1,4 +1,4 @@
-import { createCaption } from "./api.js";
+import { createCaption, request } from "./api.js";
 
 let images = [];
 
@@ -38,6 +38,8 @@ let captionSource = "";
 let copyRequest = 0;
 let apiResults;
 let copyBusy = false;
+let publishBusy = false;
+let lastPublish;
 let copyRetryUntil = 0;
 
 // 게시글 초안의 변경을 생성 화면의 저장 처리에 알립니다.
@@ -59,9 +61,11 @@ function updateCaptionStatus() {
 
 // 문구 생성과 재시도 상태에 따라 편집창과 버튼을 갱신합니다.
 function updateCopyControls() {
-  retryCopy.disabled = copyBusy || Date.now() < copyRetryUntil;
-  caption.readOnly = copyBusy;
-  publishButton.disabled = copyBusy || !caption.value.trim();
+  retryCopy.disabled = copyBusy || publishBusy || Date.now() < copyRetryUntil;
+  sequence.inert = publishBusy;
+  document.querySelector("#back-to-export").disabled = publishBusy;
+  caption.readOnly = copyBusy || publishBusy;
+  publishButton.disabled = copyBusy || publishBusy || !caption.value.trim();
 }
 
 // 선택한 이미지로 게시글 문구를 생성하고 필요한 경우 초안에 저장합니다.
@@ -245,6 +249,9 @@ caption.addEventListener("input", () => {
 retryCopy.addEventListener("click", () => {
   void generateExampleCaption();
 });
+preview.addEventListener("cancel", (event) => {
+  if (publishBusy) event.preventDefault();
+});
 preview.addEventListener("close", () => {
   stopCopyPreview();
   clearTimeout(scrollbarTimer);
@@ -259,20 +266,40 @@ document.querySelector("#back-to-export").addEventListener("click", () => {
   selection.showModal();
 });
 
-document.querySelector("#publish").addEventListener("click", () => {
-  preview.close();
+// 미리보기와 같은 이미지 버전·순서·문구를 한 게시 요청으로 보냅니다.
+publishButton.addEventListener("click", async () => {
+  if (publishBusy) return;
   if (apiResults?.previewCopy) {
+    preview.close();
     success.showModal();
     return;
   }
-  document.querySelector("#failure-caption").textContent = caption.value;
-  document.querySelector("#copy-status").textContent = "";
-  document.querySelector("#failure-images").replaceChildren(...selected.map((index) => {
-    const item = document.createElement("li");
-    item.textContent = images[index].title;
-    return item;
-  }));
-  failure.showModal();
+  const post = { session_id: apiResults?.session_id, image_ids: selectedImageIds(), caption: caption.value.trim() };
+  const snapshot = JSON.stringify(post);
+  if (lastPublish?.snapshot !== snapshot) lastPublish = { snapshot, id: crypto.randomUUID() };
+  publishBusy = true;
+  updateCopyControls();
+  copyStatus.textContent = "인스타그램에 게시 중입니다…";
+  try {
+    await request("/api/instagram/publish", "POST", { ...post, request_id: lastPublish.id });
+    preview.close();
+    success.showModal();
+  } catch (error) {
+    preview.close();
+    document.querySelector("#publish-error").textContent = error.message;
+    document.querySelector("#publish-connect").hidden = !["INSTAGRAM_NOT_CONNECTED", "INSTAGRAM_RECONNECT"].includes(error.code);
+    document.querySelector("#failure-caption").textContent = post.caption;
+    document.querySelector("#copy-status").textContent = "";
+    document.querySelector("#failure-images").replaceChildren(...selected.map((index) => {
+      const item = document.createElement("li");
+      item.textContent = images[index].title;
+      return item;
+    }));
+    failure.showModal();
+  } finally {
+    publishBusy = false;
+    updateCopyControls();
+  }
 });
 document.querySelector("#close-publish-success").addEventListener("click", () => success.close());
 

@@ -18,7 +18,8 @@ export async function request(path, method, payload, example) {
   try {
     response = await fetch(path, {
       method, headers, body: json ? JSON.stringify(payload) : payload,
-      signal: AbortSignal.timeout(MODEL_CALL_BUDGET_MS * callCount + WEB_RESPONSE_MARGIN_MS),
+      signal: AbortSignal.timeout(path === "/api/instagram/publish"
+        ? 180_000 : MODEL_CALL_BUDGET_MS * callCount + WEB_RESPONSE_MARGIN_MS),
     });
   } catch (cause) {
     if (cause.name !== "TimeoutError") throw cause;
@@ -29,6 +30,7 @@ export async function request(path, method, payload, example) {
   const data = await response.json().catch(() => null);
   const error = new Error(data?.error?.message ?? "웹 서버에 연결하지 못했습니다.");
   error.status = response.status;
+  error.code = data?.error?.code;
   if (response.status === 401 && !path.startsWith("/api/auth/")) {
     document.dispatchEvent(new Event("onecut-auth-required"));
   }

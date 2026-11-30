@@ -14,15 +14,17 @@ from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from secrets import token_urlsafe
 from threading import Event, Thread
 from time import time
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import UUID, uuid4
 
 import psycopg
 
 from .auth import AuthError, supabase_auth
 from .chat_store import CHAT_LIMIT, RETENTION_SECONDS, ChatStore
+from .instagram import STAGING_SECONDS, Instagram, InstagramError, to_jpeg
 from .model_api import ModelAPI, ModelError
 from .retention import run_retention
 
@@ -31,6 +33,8 @@ MIB = 1024 * 1024
 SHOP_FIELDS = ("shop", "instagramId", "businessHours", "booking")
 FIELDS = (*SHOP_FIELDS, "prompt")
 CHAT_PREFIX = "/api/ad-sessions/"
+INSTAGRAM_SECTION = "/mypage.html?section=instagram"
+INSTAGRAM_MEDIA = "/api/instagram/media/"
 
 
 class ApiError(Exception):
@@ -497,12 +501,9 @@ class WebHandler(SimpleHTTPRequestHandler):
         content = self.model.edit(image["content"], common_prompt, image_prompt) if self.model else sample_png(kind, 3 + version)
         return create_image(self.store, session_id, kind, content)
 
-    # 게시에 선택한 이미지 묶음의 문구 초안을 반환합니다.
-    def copy(self):
-        data = self.read_json()
-        session_id = data.get("session_id")
+    # 게시 순서대로 현재 사용자의 채팅 이미지 원본을 반환합니다.
+    def selected_post_images(self, session_id, image_ids):
         session = self.session(session_id)
-        image_ids = data.get("image_ids")
         if not isinstance(image_ids, list) or not 1 <= len(image_ids) <= 13:
             raise ApiError("INVALID_INPUT", "게시할 이미지를 1~13장 선택해 주세요.", field="image_ids")
         if not all(isinstance(item, str) for item in image_ids):
@@ -512,14 +513,146 @@ class WebHandler(SimpleHTTPRequestHandler):
         images = self.store.selected_images(session_id, image_ids)
         if len(images) != len(image_ids):
             raise ApiError("INVALID_INPUT", "현재 작업에 속한 이미지만 선택해 주세요.", field="image_ids")
+        return session, [images[image_id] for image_id in image_ids]
+
+    # 게시에 선택한 이미지 묶음의 문구 초안을 반환합니다.
+    def copy(self):
+        data = self.read_json()
+        session, images = self.selected_post_images(data.get("session_id"), data.get("image_ids"))
         draft = json.loads(session["draft"])
         fields = draft.get("submittedFields") or json.loads(session["fields"])
         if self.model:
             shop_fields = {name: fields[name] for name in SHOP_FIELDS}
-            return self.model.copy(shop_fields, [images[image_id] for image_id in image_ids])
+            return self.model.copy(shop_fields, images)
         caption = (f'{fields["shop"]} 이달의 아트\n인스타그램 @{fields["instagramId"]}\n'
                    f'영업시간 {fields["businessHours"]}\n예약 {fields["booking"]}')
         return {"caption": caption, "hashtags": "#이달의아트 #네일아트"}
+
+    # 연결 상태에는 토큰을 포함하지 않습니다.
+    def instagram_status(self):
+        account = self.store.instagram_account(self.browser_owner())
+        if not account:
+            return {}
+        return {"username": account["username"], "expired": not account["config_id"] or account["expires"] <= time()}
+
+    # 콜백 요청의 상태는 서비스 로그인 계정 및 브라우저와 함께 검증합니다.
+    def start_instagram(self):
+        meta = Instagram.configured()
+        state = token_urlsafe(32)
+        encrypted = meta.cipher.encrypt(f"{self.browser_owner()}:{state}".encode()).decode()
+        self.instagram_cookie(encrypted, STAGING_SECONDS)
+        return {"url": meta.authorize(state)}
+
+    # OAuth 상태 쿠키는 앱 내부의 연결 완료 요청에만 보냅니다.
+    def instagram_cookie(self, value, age):
+        self.auth_cookies = [*getattr(self, "auth_cookies", ()),
+                             f"onecut_ig_state={value}; Path=/api/instagram/connect; HttpOnly; "
+                             f"Secure; SameSite=Strict; Max-Age={age}"]
+
+    # 교차 사이트 콜백을 받은 후 마이페이지에서 로그인 세션으로 연결을 완료합니다.
+    def instagram_callback(self, target):
+        self.requestline = f"GET {target.path} {self.request_version}"
+        query = parse_qs(target.query)
+        fragment = urlencode({name: query[name][0] for name in ("code", "state", "error") if name in query})
+        self.send_response(HTTPStatus.SEE_OTHER)
+        self.send_header("Location", f"{INSTAGRAM_SECTION}#{fragment or 'error=cancelled'}")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    # 사용자 세션과 OAuth 상태가 일치할 때에만 연결 정보를 저장합니다.
+    def connect_instagram(self):
+        meta = Instagram.configured()
+        data = self.read_json()
+        state, code = data.get("state"), data.get("code")
+        cookie = SimpleCookie(self.headers.get("Cookie", "")).get("onecut_ig_state")
+        self.instagram_cookie("", 0)
+        if not cookie or not isinstance(state, str) or not isinstance(code, str) or not code:
+            raise ApiError("INSTAGRAM_STATE", "인스타그램 연결을 다시 시작해 주세요.")
+        owner = self.browser_owner()
+        meta.state_owner(cookie.value, state, owner)
+        account = meta.connect(code)
+        self.store.save_instagram_account(owner, account["account_id"], account["username"], account["token"],
+                                          time() + account["ttl"], account["business_id"], account["config_id"])
+        return {"username": account["username"], "expired": False}
+
+    # 로그인 사용자의 연결만 해제합니다.
+    def disconnect_instagram(self):
+        self.store.delete_instagram_account(self.browser_owner())
+
+    # 인증이 필요 없는 임시 링크에서는 해당 JPEG만 내보냅니다.
+    def serve_instagram_media(self, path):
+        self.requestline = f"GET {INSTAGRAM_MEDIA}[temporary] {self.request_version}"
+        token = path.removeprefix(INSTAGRAM_MEDIA)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+            return self.send_error(HTTPStatus.NOT_FOUND)
+        try:
+            store = ChatStore(self.database_url, initialize=False)
+            with store.db:
+                row = store.instagram_media(token)
+        except psycopg.OperationalError:
+            return self.send_error(HTTPStatus.SERVICE_UNAVAILABLE)
+        if not row:
+            return self.send_error(HTTPStatus.NOT_FOUND)
+        self.reply(HTTPStatus.OK, row["content"], "image/jpeg")
+
+    # 같은 요청으로 이미 확인한 결과가 있거나 확인 대기일 때 중복 제출을 막습니다.
+    def published_result(self, owner, request_id):
+        previous = self.store.instagram_publication(owner, request_id)
+        if previous is None:
+            return None
+        if not previous["media_id"]:
+            raise ApiError("INSTAGRAM_PUBLISH_UNKNOWN", "게시 결과를 확인하지 못했습니다. 인스타그램에서 게시 여부를 확인해 주세요.",
+                           HTTPStatus.CONFLICT)
+        return {"media_id": previous["media_id"]}
+
+    # 게시 요청의 문구, 요청 식별자, 이미지 소유권을 확인합니다.
+    def publish_instagram(self):
+        data = self.read_json()
+        caption = data.get("caption")
+        if not isinstance(caption, str) or not 1 <= len(caption.strip()) <= 2200:
+            raise ApiError("INVALID_INPUT", "게시글 문구를 1~2200자로 입력해 주세요.", field="caption")
+        try:
+            request_id = UUID(str(data.get("request_id")))
+        except ValueError as error:
+            raise ApiError("INVALID_INPUT", "게시 요청을 다시 시작해 주세요.", field="request_id") from error
+        owner = self.browser_owner()
+        previous = self.published_result(owner, request_id)
+        if previous:
+            return previous
+        _, images = self.selected_post_images(data.get("session_id"), data.get("image_ids"))
+        account = self.store.instagram_account(owner)
+        if not account or not account["config_id"] or account["expires"] <= time():
+            raise ApiError("INSTAGRAM_NOT_CONNECTED", "마이페이지에서 인스타그램 계정을 연결해 주세요.", HTTPStatus.CONFLICT)
+        return self.send_instagram_post(owner, request_id, account, images, caption.strip())
+
+    # Meta가 파일을 읽는 동안만 임시 주소를 제공하고 마지막 발행은 한 번만 요청합니다.
+    def send_instagram_post(self, owner, request_id, account, images, caption):
+        meta = Instagram.configured()
+        token = meta.read_token(account["encrypted_token"])
+        keys = [token_urlsafe(32) for _ in images]
+        try:
+            for key, image in zip(keys, images):
+                self.store.stage_instagram_media(key, to_jpeg(image), time() + STAGING_SECONDS)
+            urls = [f"{meta.origin}{INSTAGRAM_MEDIA}{key}" for key in keys]
+            container = meta.create_container(account["account_id"], token, urls, caption)
+            meta.ready(container, token)
+            if not self.store.claim_instagram_publication(owner, request_id):
+                result = self.published_result(owner, request_id)
+                if result is None:
+                    raise ApiError("INSTAGRAM_PUBLISH_UNKNOWN", "게시 결과를 확인해 주세요.", HTTPStatus.CONFLICT)
+                return result
+            try:
+                media_id = meta.publish(account["account_id"], token, container)
+            except InstagramError as error:
+                raise ApiError("INSTAGRAM_PUBLISH_UNKNOWN",
+                               "게시 결과를 확인하지 못했습니다. 인스타그램에서 게시 여부를 확인해 주세요.",
+                               HTTPStatus.CONFLICT) from error
+            self.store.save_instagram_publication(owner, request_id, media_id)
+            return {"media_id": media_id}
+        finally:
+            self.store.delete_instagram_media(keys)
 
     # 인증한 요청마다 독립 DB 연결을 사용합니다.
     @contextmanager
@@ -544,6 +677,8 @@ class WebHandler(SimpleHTTPRequestHandler):
             self.reply(status, body)
         except ApiError as error:
             self.reply_error(error)
+        except InstagramError as error:
+            self.reply_error(ApiError(error.code, str(error), error.status))
         except ModelError as error:
             self.reply_error(ApiError(error.code, str(error), error.status, field=error.field,
                                       retry_after=error.retry_after))
@@ -565,6 +700,13 @@ class WebHandler(SimpleHTTPRequestHandler):
         }
         if path in auth_routes:
             return self.run_auth(auth_routes[path])
+        instagram_routes = {
+            "/api/instagram/authorize": self.start_instagram,
+            "/api/instagram/connect": self.connect_instagram,
+            "/api/instagram/publish": self.publish_instagram,
+        }
+        if path in instagram_routes:
+            return self.run_api(instagram_routes[path], write=path == "/api/instagram/connect")
         route = routes.get(path)
         self.run_api(lambda: self.run_ad(route), write=path in ("/api/ads/generate", "/api/ads/edit"))
 
@@ -591,6 +733,8 @@ class WebHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         target = urlsplit(self.path)
         path = target.path
+        if path.startswith("/api/instagram"):
+            return self.get_instagram(target)
         if path == "/api/auth/session":
             return self.run_auth(self.browser_owner)
         if path == CHAT_PREFIX.rstrip("/"):
@@ -602,6 +746,16 @@ class WebHandler(SimpleHTTPRequestHandler):
         if path.startswith("/api/images/"):
             return self.serve_file(path)
         return super().do_GET()
+
+    # 인스타그램 연결 상태, 콜백, 게시 이미지 요청을 분기합니다.
+    def get_instagram(self, target):
+        if target.path == "/api/instagram/callback":
+            return self.instagram_callback(target)
+        if target.path == "/api/instagram":
+            return self.run_api(self.instagram_status)
+        if target.path.startswith(INSTAGRAM_MEDIA):
+            return self.serve_instagram_media(target.path)
+        return self.send_error(HTTPStatus.NOT_FOUND)
 
     # 조회한 파일만 응답하며, 만료 삭제는 예약 작업에 맡깁니다.
     def serve_file(self, path):
@@ -634,6 +788,8 @@ class WebHandler(SimpleHTTPRequestHandler):
 
     # 채팅과 모든 이미지 버전을 한 트랜잭션에서 삭제합니다.
     def do_DELETE(self):
+        if urlsplit(self.path).path == "/api/instagram":
+            return self.run_api(self.disconnect_instagram, HTTPStatus.NO_CONTENT, write=True)
         self.run_api(self.delete_session, HTTPStatus.NO_CONTENT, write=True)
 
     # 삭제 전에 브라우저 소유권을 확인합니다.
