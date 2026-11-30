@@ -3,20 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="네일 사진 한 장으로 이달의 아트 게시물을 만들어 보세요.">
+  <meta name="description" content="네일 사진 한 장으로 이달의 아트부터 인스타그램 게시까지 준비하세요.">
   <title>원컷 네일 | 사진 1장이면 끝</title>
   <link rel="stylesheet" href="./styles.css">
-  <script src="./app.js" type="module"></script>
+  <link rel="stylesheet" href="./landing.css">
+  <script src="./app.js?v=email-auth" type="module"></script>
 </head>
-<body>
+<body class="landing-page">
   <div class="first-screen">
     <header class="site-header">
-      <a class="brand" href="./" aria-label="원컷 네일 홈">
-        <span class="brand-mark" aria-hidden="true">✳</span> 원컷 네일
-      </a>
-      <nav aria-label="계정">
+      <a class="brand brand-wordmark" href="./" aria-label="원컷 네일 홈">onecut</a>
+      <button class="landing-menu-toggle" type="button" aria-expanded="false" aria-controls="landing-account" aria-label="계정 메뉴">
+        <span aria-hidden="true"></span>
+      </button>
+      <nav id="landing-account" aria-label="계정">
         <button class="button button-plain" type="button" data-guest data-auth="로그인">로그인</button>
-        <button class="button button-outline" type="button" data-guest data-auth="회원가입">회원가입</button>
         <a class="button button-outline" href="./mypage.html" data-account hidden>마이페이지</a>
         <button class="button button-plain" type="button" data-account data-logout hidden>로그아웃</button>
         <p class="auth-status" data-logout-status role="status"></p>
@@ -25,47 +26,136 @@
 
     <main id="main">
       <section class="hero" aria-labelledby="hero-title">
-        <h1 id="hero-title">사진 1장이면 <span>끝</span></h1>
-        <p>네일 사진 한 장으로 이달의 아트 게시물을 만들고<br class="desktop-break">
-          인스타그램에 올리세요.</p>
-        <a class="button button-primary" href="./create.html" data-auth-create>
-          광고 만들기 <span aria-hidden="true">↗</span>
-        </a>
+        <div class="hero-copy">
+          <h1 id="hero-title">사진 <span class="brand-title-accent">1장</span>이면 끝</h1>
+          <p>이달의 아트부터 인스타그램 게시까지. 네일 사진 한 장으로 가격표와 게시글을 만들어 보세요.</p>
+          <a class="button button-primary button-brand" href="./create.html" data-auth-create>
+            광고 만들기 <span aria-hidden="true">↗</span>
+          </a>
+        </div>
 
         <figure class="demo">
-          <figcaption><span aria-hidden="true"></span> 원컷 네일 실사용 영상</figcaption>
-          <!-- 촬영본을 연결할 때 .demo-placeholder를 video 요소로 교체합니다. -->
-          <div class="demo-placeholder">
-            <span class="play-mark" aria-hidden="true">▶</span>
-            <strong>실사용 영상 준비 중</strong>
-            <span>사진 첨부 · 결과 생성 · 인스타그램 게시</span>
-          </div>
+          <figcaption>원컷 네일 작업 미리보기 <span>추후 영상으로 대체</span></figcaption>
+          <!-- 촬영본이 준비되면 작업 예시를 video 요소로 교체합니다. -->
+          <ol class="landing-workflow">
+            <li>
+              <h2>사진 첨부</h2>
+              <div class="nail-swatch" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+              <p>모든 디자인 39,000원</p>
+            </li>
+            <li>
+              <h2>이미지 생성</h2>
+              <div class="workflow-art">
+                <div class="demo-price"><span>이달의 아트</span><strong>39,000원</strong></div>
+                <div class="nail-swatch result-swatch" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+              </div>
+            </li>
+            <li class="workflow-publish">
+              <h2>게시 미리보기</h2>
+              <div class="nail-swatch publish-swatch" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+              <p>이달의 네일 아트를 소개합니다.<br>#이달의아트 #네일아트</p>
+            </li>
+          </ol>
         </figure>
+      </section>
+
+      <section class="landing-section landing-tinted" aria-labelledby="problem-title">
+        <div class="landing-inner">
+          <h2 id="problem-title">이달의 아트, <span class="brand-title-accent">아직도 따로 준비하세요?</span></h2>
+          <ol class="landing-cards landing-process landing-problems" role="list">
+            <li>
+              <span class="landing-step" aria-hidden="true">1</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.3"/><path d="m4 17 5-4 3 2 4-5 4 4"/></svg>
+              <h3>사진 고르기</h3>
+              <p>어떤 디자인을 올릴지 고르고 사진을 한 장씩 정리해요.</p>
+            </li>
+            <li>
+              <span class="landing-step" aria-hidden="true">2</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L20 8a2.8 2.8 0 0 0-4-4L4 16Zm10-10 4 4"/></svg>
+              <h3>가격표와 글 만들기</h3>
+              <p>세트별 가격을 정리하고 소개 문구와 해시태그를 써요.</p>
+            </li>
+            <li>
+              <span class="landing-step" aria-hidden="true">3</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2m-3 6h7m-3-3 3 3-3 3"/><path d="m4 15 4-4 3 3"/></svg>
+              <h3>인스타그램에 올리기</h3>
+              <p>사진과 문구를 다시 모아 게시물 순서에 맞춰 올려요.</p>
+            </li>
+          </ol>
+          <p class="landing-problem-note">손님 응대하기도 바쁜데, 인스타에 올릴 게시물은 언제 만들어요?</p>
+        </div>
+      </section>
+
+      <section class="landing-section" aria-labelledby="steps-title">
+        <div class="landing-inner">
+          <h2 id="steps-title">사진 <span class="brand-title-accent">1장</span>만 올리세요</h2>
+          <p class="landing-section-intro">한 번의 업로드로 가격표부터 인스타그램 게시까지 이어집니다.</p>
+          <ol class="landing-cards landing-process landing-steps" role="list">
+            <li>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V4m-4 4 4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+              <span class="landing-step" aria-hidden="true">STEP 01</span>
+              <h3>사진 첨부</h3>
+            </li>
+            <li>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Zm7 13v4m-2-2h4"/></svg>
+              <span class="landing-step" aria-hidden="true">STEP 02</span>
+              <h3>이미지 생성</h3>
+            </li>
+            <li>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7h.01"/></svg>
+              <span class="landing-step" aria-hidden="true">STEP 03</span>
+              <h3>인스타그램 게시</h3>
+            </li>
+          </ol>
+          <a class="button button-primary button-brand" href="./create.html" data-auth-create>광고 만들기 <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+
+      <section class="landing-section landing-tinted" aria-labelledby="benefits-title">
+        <div class="landing-inner">
+          <h2 id="benefits-title">원컷 네일을 사용하면 <span class="brand-title-accent">이렇게 달라집니다</span></h2>
+          <div class="landing-cards landing-benefits">
+            <article>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 1.5"/></svg>
+              <h3>관리시간 ↓</h3>
+              <p>사진과 가격표를 한 곳에서 준비해요.</p>
+            </article>
+            <article>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10V7h14l-3-3m3 3-3 3m5 4v3H6l3-3m-3 3 3 3"/></svg>
+              <h3>반복업무 ↓</h3>
+              <p>디자인마다 가격과 문구를 따로 정리하는 일을 줄여요.</p>
+            </article>
+            <article>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 17 6-6 4 4 6-8m-5 0h5v5"/></svg>
+              <h3>SNS 노출 ↑</h3>
+              <p>이달의 아트를 꾸준히 소개하기 쉬워져요.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="gallery landing-section" aria-labelledby="gallery-title">
+        <div class="gallery-inner">
+          <h2 id="gallery-title">원컷 네일로 만든 게시물</h2>
+          <p>사진 한 장에서 생성되는 가격표와 네일팁 이미지입니다.</p>
+          <div class="gallery-grid">
+            <!-- 실제 결과물을 연결할 때 각 .image-placeholder를 img 요소로 교체합니다. -->
+            <figure>
+              <div class="image-placeholder price-preview" aria-hidden="true"><i></i></div>
+              <figcaption>가격표 <span>예시</span></figcaption>
+            </figure>
+            <figure>
+              <div class="image-placeholder nail-preview" aria-hidden="true"><i></i></div>
+              <figcaption>네일팁 이미지 1 <span>예시</span></figcaption>
+            </figure>
+            <figure>
+              <div class="image-placeholder nail-preview alternate" aria-hidden="true"><i></i></div>
+              <figcaption>네일팁 이미지 2 <span>예시</span></figcaption>
+            </figure>
+          </div>
+        </div>
       </section>
     </main>
   </div>
-
-  <section class="gallery" aria-labelledby="gallery-title">
-    <div class="gallery-inner">
-      <h2 id="gallery-title">원컷 네일로 만든 게시물</h2>
-      <p>사진 한 장에서 생성되는 가격표와 네일팁 이미지입니다.</p>
-      <div class="gallery-grid">
-        <!-- 실제 결과물을 연결할 때 각 .image-placeholder를 img 요소로 교체합니다. -->
-        <figure>
-          <div class="image-placeholder price-preview" aria-hidden="true"><i></i></div>
-          <figcaption>가격표 <span>예시</span></figcaption>
-        </figure>
-        <figure>
-          <div class="image-placeholder nail-preview" aria-hidden="true"><i></i></div>
-          <figcaption>네일팁 이미지 1 <span>예시</span></figcaption>
-        </figure>
-        <figure>
-          <div class="image-placeholder nail-preview alternate" aria-hidden="true"><i></i></div>
-          <figcaption>네일팁 이미지 2 <span>예시</span></figcaption>
-        </figure>
-      </div>
-    </div>
-  </section>
-
 </body>
 </html>
