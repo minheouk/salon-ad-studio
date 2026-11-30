@@ -320,7 +320,52 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 /* 광고 생성 양식과 입력 항목 간격을 설정합니다. */
 .create-form { display: grid; gap: 22px; }
 .create-field { display: grid; align-content: start; gap: 7px; min-width: 0; }
-.create-field > label:not(.photo-drop) { font-weight: 760; }
+.create-field > label:not(.photo-drop), .photo-field-heading > label { font-weight: 760; }
+.photo-field-heading { position: relative; display: flex; align-items: center; gap: 8px; }
+.photo-help > summary {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--onecut-canvas);
+  color: var(--accent);
+  font-weight: 760;
+  cursor: pointer;
+  list-style: none;
+}
+.photo-help > summary::-webkit-details-marker { display: none; }
+.photo-help-panel {
+  position: absolute;
+  z-index: 2;
+  inset: 100% auto auto 0;
+  width: min(100%, 520px);
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 10px 28px #26174524;
+}
+.photo-instructions { padding-inline-start: 1rem; list-style-type: "- "; }
+.photo-help-examples {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.photo-help-examples h3 { grid-column: 1 / -1; margin: 0; font-size: .875rem; }
+.photo-help-examples .photo-help-correct { grid-column: 1 / -1; width: min(100%, 144px); margin-bottom: 8px; }
+.photo-help-examples figure { margin: 0; text-align: center; }
+.photo-help-examples img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #f7f3fd;
+}
+.photo-help-examples figcaption { margin-top: 4px; font-size: .75rem; }
 
 /* 사진 첨부 영역, 드래그 상태, 첨부 미리보기와 오류를 표시합니다. */
 .photo-drop {

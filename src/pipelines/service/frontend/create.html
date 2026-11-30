@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>새 광고 만들기 | 원컷 네일</title>
-  <link rel="stylesheet" href="./styles.css?v=workspace-background">
-  <script src="./create.js?v=export-selection-count" type="module"></script>
+  <link rel="stylesheet" href="./styles.css?v=photo-guide-list">
+  <script src="./create.js?v=photo-guide" type="module"></script>
 </head>
 <body>
   <div class="create-layout ad-workspace">
@@ -51,14 +51,36 @@
       <h1 id="create-title"><span class="brand-title-accent">이달의 아트</span>는 뭐예요?</h1>
       <form class="create-form" id="create-form" novalidate>
         <div class="create-field">
-          <label for="photo">네일 사진</label>
+          <div class="photo-field-heading">
+            <label for="photo">네일 사진</label>
+            <details class="photo-help" id="photo-help">
+              <summary aria-label="네일 사진 촬영 안내">?</summary>
+              <div class="photo-help-panel">
+                <ul class="prompt-example photo-instructions" id="photo-instructions">
+                  <li>네일팁 뿌리(큐티클 쪽)가 사진 아래를 향하게 놓아 주세요.</li>
+                  <li>바로 위에서 바닥과 수직(90°)으로 찍어 주세요.</li>
+                  <li>사진 한 장에 1~12세트를 담아 주세요. 한 세트는 네일팁 5개입니다.</li>
+                  <li>각 세트는 왼쪽부터 엄지, 검지, 중지, 약지, 새끼손가락 순으로 놓아 주세요.</li>
+                  <li>투명한 네일팁은 윤곽이 잘 보이는 무늬 없는 단색 배경 위에서 찍어 주세요.</li>
+                </ul>
+                <div class="photo-help-examples">
+                  <h3>올바른 예시</h3>
+                  <figure class="photo-help-correct"><img src="./assets/photo-guide/correct.jpg?v=three-sets" alt="짙은 회색 단색 배경 위에 네일팁 다섯 개씩 세 줄로 놓고 바로 위에서 찍은 사진"><figcaption>3세트 · 네일팁 15개</figcaption></figure>
+                  <h3>잘못된 예시</h3>
+                  <figure><img src="./assets/photo-guide/tilted.jpg" alt="비스듬한 각도에서 찍은 네일팁"><figcaption>기울어진 사진</figcaption></figure>
+                  <figure><img src="./assets/photo-guide/cropped.jpg" alt="양쪽 끝의 네일팁이 화면 밖으로 잘린 사진"><figcaption>잘린 사진</figcaption></figure>
+                  <figure><img src="./assets/photo-guide/glare.jpg" alt="강한 플래시 반사로 무늬가 가려진 네일팁"><figcaption>빛 반사가 심한 사진</figcaption></figure>
+                </div>
+              </div>
+            </details>
+          </div>
           <label class="photo-drop" id="photo-drop" for="photo">
             <span class="photo-icon" aria-hidden="true">↑</span>
             <strong>파일을 선택하거나 여기로 끌어오세요</strong>
-            <span id="photo-guide">JPG 또는 PNG 1장 · 최대 10 MiB<br>사진 속 네일팁 세트 1~12개</span>
+            <span id="photo-guide">JPG 또는 PNG 1장 · 최대 10 MiB</span>
             <input class="photo-input" id="photo" type="file"
               accept="image/jpeg,image/png,.jpg,.jpeg,.png"
-              aria-describedby="photo-guide photo-error">
+              aria-describedby="photo-instructions photo-guide photo-error">
           </label>
           <div class="photo-preview" id="photo-preview" hidden>
             <img id="photo-image" alt="첨부한 네일 사진 미리보기">

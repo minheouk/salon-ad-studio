@@ -16,8 +16,34 @@ const photoPreview = document.querySelector("#photo-preview");
 const photoImage = document.querySelector("#photo-image");
 const photoName = document.querySelector("#photo-name");
 const photoError = document.querySelector("#photo-error");
+const photoHelp = document.querySelector("#photo-help");
+const photoHelpToggle = photoHelp.querySelector("summary");
 const prompt = document.querySelector("#prompt");
 const promptCount = document.querySelector("#prompt-count");
+
+let photoHelpOpenedByHover = false;
+photoHelpToggle.addEventListener("pointerenter", (event) => {
+  if (event.pointerType === "mouse" && !photoHelp.open) {
+    photoHelpOpenedByHover = true;
+    photoHelp.open = true;
+  }
+});
+photoHelp.addEventListener("pointerleave", () => {
+  if (photoHelpOpenedByHover) photoHelp.open = false;
+  photoHelpOpenedByHover = false;
+});
+photoHelpToggle.addEventListener("click", (event) => {
+  if (photoHelpOpenedByHover) {
+    event.preventDefault();
+    photoHelpOpenedByHover = false;
+  }
+});
+photoHelp.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !photoHelp.open) return;
+  photoHelp.open = false;
+  photoHelpOpenedByHover = false;
+  photoHelpToggle.focus();
+});
 
 let selectedPhoto = null;
 let savedPhoto = null;
