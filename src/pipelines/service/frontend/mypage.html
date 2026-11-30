@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>채팅 내역 | 원컷 네일</title>
   <link rel="stylesheet" href="./styles.css?v=workspace-background">
-  <script src="./mypage.js?v=chat-limit-multiple" type="module"></script>
+  <script src="./mypage.js?v=instagram-connect-status" type="module"></script>
 </head>
 <body>
   <div class="create-layout ad-workspace history-workspace">
@@ -31,17 +31,18 @@
         <div class="instagram-account-row" id="instagram-disconnected">
           <div>
             <strong>연결된 계정이 없습니다.</strong>
-            <p class="preview-note">인스타그램 연결을 준비 중입니다.</p>
+            <p class="preview-note">비즈니스 또는 크리에이터 계정을 연결해 주세요.</p>
           </div>
-          <button class="button button-primary button-brand" type="button" disabled>인스타그램 연결하기</button>
+          <button class="button button-primary button-brand" type="button" id="connect-instagram">인스타그램 연결하기</button>
         </div>
         <div class="instagram-account-row" id="instagram-connected" hidden>
           <div>
-            <strong>@onecut_nail</strong>
-            <p class="preview-note">연결된 계정 예시</p>
+            <strong id="instagram-username"></strong>
+            <p class="preview-note">연결된 게시 계정</p>
           </div>
-          <button class="button button-outline" id="disconnect-instagram-preview" type="button">연결 해제</button>
+          <button class="button button-outline" id="disconnect-instagram" type="button">연결 해제</button>
         </div>
+        <p id="instagram-status" class="preview-note" role="status"></p>
       </section>
     </main>
   </div>

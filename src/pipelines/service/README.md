@@ -79,3 +79,37 @@ python -m src.pipelines.service.backend.retention
 서버 환경에 Resend 발송 키 `RESEND_API_KEY`와 Resend에서 사용할 수 있는 발신 주소
 `ONECUT_RETENTION_FROM`을 설정하세요. 가입자가 테스트 계정 외에도 있을 때는
 Resend에서 인증한 발신 도메인을 사용합니다.
+
+## 인스타그램 계정 연결과 게시
+
+저장소 루트의 의존성을 설치합니다.
+
+```sh
+python -m pip install -r requirements.txt
+```
+
+Meta 앱에서 **Instagram API with Unified Login**을 설정한 뒤 앱 역할/테스터로
+테스트할 프로페셔널 계정을 등록하고, 요청된 초대를 해당 계정에서 수락합니다.
+Unified Login에서 Instagram 계정 및 콘텐츠 게시 권한(`instagram_content_publish`)을 포함한 구성을 만들고
+로그인 URL의 `config_id`를 복사합니다. 연결 화면에서 게시할 계정 하나를 공유합니다.
+Meta에 등록할 OAuth 리디렉션 URI는 `<공개 HTTPS 출처>/api/instagram/callback`입니다.
+브라우저에서도 같은 HTTPS 주소로 원컷 네일에 접속해야 연결 상태 쿠키를 사용할 수 있습니다.
+Meta 서버가 같은 주소의 게시용 JPEG도 가져갈 수 있어야 합니다.
+
+| 백엔드 환경 변수 | 값 |
+|---|---|
+| `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` | Meta 앱 설정 → 기본 설정의 앱 ID와 시크릿 |
+| `INSTAGRAM_CONFIG_ID` | Unified Login 구성 ID |
+| `INSTAGRAM_PUBLIC_URL` | Meta와 브라우저가 접근할 수 있는 앱의 공개 HTTPS 출처 |
+| `INSTAGRAM_API_VERSION` | Meta 앱에서 테스트할 Graph API 버전 (예: `v27.0`) |
+| `INSTAGRAM_TOKEN_KEY` | 장기 접근 토큰을 서버에서 암호화할 Fernet 키 |
+| `ONECUT_SECURE_COOKIES` | HTTPS 배포 환경에서 `1` |
+
+Fernet 키는 배포 전 한 번 생성해 비밀 설정에 보관합니다.
+`python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`
+같은 키를 서버 인스턴스 간에 공유해야 기존 토큰을 계속 읽을 수 있습니다.
+
+마이페이지에서 연결한 계정 하나에만 게시하며, 계정 연결을 해제하면 서버에 저장된
+연결 정보가 삭제됩니다. 토큰이 만료되면 해당 계정을 다시 연결합니다.
+원본 PNG는 보존됩니다. 게시용 정사각 JPEG만 임시로 만들고 게시 요청 종료 후 제거합니다.
+일반 매장 계정을 연결하기 전에는 Meta 앱 심사와 게시 권한의 Advanced Access를 확인합니다.

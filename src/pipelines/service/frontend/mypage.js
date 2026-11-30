@@ -1,3 +1,4 @@
+import { request } from "./api.js?v=instagram-error-code";
 import "./app.js";
 import { dateLabel, deleteChat, listChats } from "./chats.js";
 
@@ -145,14 +146,65 @@ if (instagramSection) {
   document.querySelector("#instagram-account-content").hidden = false;
   const connected = document.querySelector("#instagram-connected");
   const disconnected = document.querySelector("#instagram-disconnected");
-  if (query.get("preview") === "instagram-connected") {
-    connected.hidden = false;
-    disconnected.hidden = true;
+  const connect = document.querySelector("#connect-instagram");
+  const disconnect = document.querySelector("#disconnect-instagram");
+  const status = document.querySelector("#instagram-status");
+
+  function showAccount(account) {
+    connected.hidden = !account.username;
+    disconnected.hidden = Boolean(account.username) && !account.expired;
+    document.querySelector("#instagram-username").textContent = account.username ? `@${account.username}` : "";
+    if (account.expired) status.textContent = "인스타그램 연결이 만료되었습니다. 다시 연결해 주세요.";
   }
-  document.querySelector("#disconnect-instagram-preview").addEventListener("click", () => {
-    connected.hidden = true;
-    disconnected.hidden = false;
+
+  async function loadAccount() {
+    try {
+      showAccount(await request("/api/instagram", "GET"));
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  }
+
+  connect.addEventListener("click", async () => {
+    connect.disabled = true;
+    status.textContent = "인스타그램 연결을 준비하고 있습니다…";
+    try {
+      const { url } = await request("/api/instagram/authorize", "POST");
+      location.assign(url);
+    } catch (error) {
+      if (error.code === "INSTAGRAM_UNCONFIGURED") {
+        status.textContent = "Meta 앱과 공개 HTTPS 주소를 설정한 뒤 연결할 수 있습니다.";
+      } else if (error.status === 401) {
+        status.textContent = "원컷 네일에 로그인한 뒤 인스타그램을 연결해 주세요.";
+      } else {
+        status.textContent = error.message;
+      }
+      connect.disabled = false;
+    }
   });
+  disconnect.addEventListener("click", async () => {
+    disconnect.disabled = true;
+    try {
+      await request("/api/instagram", "DELETE");
+      showAccount({});
+      status.textContent = "인스타그램 계정 연결을 해제했습니다.";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      disconnect.disabled = false;
+    }
+  });
+
+  const callback = new URLSearchParams(location.hash.slice(1));
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  if (callback.has("code")) {
+    void request("/api/instagram/connect", "POST", { code: callback.get("code"), state: callback.get("state") })
+      .then(showAccount, (error) => { status.textContent = error.message; });
+  } else {
+    if (callback.has("error")) status.textContent = "인스타그램 연결을 완료하지 못했습니다.";
+    void loadAccount();
+  }
+  document.addEventListener("onecut-authenticated", loadAccount);
 } else {
   document.addEventListener("onecut-authenticated", renderChats);
   void renderChats();
