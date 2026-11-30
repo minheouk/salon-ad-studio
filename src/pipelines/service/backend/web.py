@@ -284,11 +284,15 @@ class WebHandler(SimpleHTTPRequestHandler):
         validate_photo(files)
         return fields, files[0]
 
-    # 기존 채팅의 수정 횟수를 유지하며 새 사진 결과를 저장합니다.
+    # 채팅 잠금 안에서 최초 생성의 성공 여부를 확인합니다.
     def generate(self):
         fields, photo = self.generation_inputs()
         session_id = fields.pop("session_id", uuid4().hex)
         current = self.ensure_chat(session_id)
+        if current and current["result"]:
+            return {**json.loads(current["result"]), "reused": True}
+        if self.model is None:
+            self.mock_error()
         draft = json.loads(current["draft"]) if current else {}
         draft["fields"] = fields
         draft["submittedFields"] = fields
@@ -568,7 +572,7 @@ class WebHandler(SimpleHTTPRequestHandler):
     def run_ad(self, route):
         if not route:
             raise ApiError("NOT_FOUND", "요청 경로를 찾을 수 없습니다.", HTTPStatus.NOT_FOUND)
-        if self.model is None:
+        if self.model is None and route != self.generate:
             self.mock_error()
         return route()
 

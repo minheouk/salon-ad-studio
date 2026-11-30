@@ -486,7 +486,8 @@ async function generateImages() {
   generationNotice.hidden = true;
   const body = new FormData(form);
   showSubmittedFields(Object.fromEntries(fieldNames.map((name) => [name, body.get(name)])));
-  scheduleSave();
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
   chatId ??= crypto.randomUUID();
   body.append("session_id", chatId);
   const photo = selectedPhoto;
@@ -496,11 +497,16 @@ async function generateImages() {
   try {
     const generation = pendingSave.then(async () => {
       const result = await generateAd(body);
-      savedPhoto = photo;
+      if (!result.reused) savedPhoto = photo;
       return result;
     });
     pendingSave = generation.catch(() => {});
-    apiResults = await generation;
+    const result = await generation;
+    if (result.reused) {
+      await restoreChat();
+      return;
+    }
+    apiResults = result;
     imagePrompts = apiResults.results.map((_, index) => imagePrompts[index] ?? "");
     failedEdits = [];
     batchStatus.textContent = "";
@@ -508,6 +514,7 @@ async function generateImages() {
     showResults();
     storeDraft();
   } catch (error) {
+    scheduleSave();
     generationNotice.querySelector("p").textContent = error.message;
     replacePhotoAfterError = error.status === 413;
     generationAction.textContent = replacePhotoAfterError ? "사진 교체" : "다시 시도";

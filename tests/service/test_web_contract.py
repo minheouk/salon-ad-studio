@@ -18,6 +18,18 @@ def handler():
     return web
 
 
+# 생성이 끝난 채팅에는 최신 저장 결과를 반환하고 데이터를 다시 쓰지 않습니다.
+def test_generate_reuses_saved_result(handler):
+    saved = {"session_id": "chat", "result_id": "result", "results": [{"image_id": "edited"}]}
+    handler.generation_inputs = Mock(return_value=({"session_id": "chat"}, None))
+    handler.ensure_chat = Mock(return_value={"result": json.dumps(saved), "edits": 3})
+
+    assert handler.generate() == {**saved, "reused": True}
+    handler.ensure_chat.assert_called_once_with("chat")
+    handler.model.generate.assert_not_called()
+    assert handler.store.mock_calls == []
+
+
 # 매장 정보 저장은 기존 최초 프롬프트와 캡션을 보존합니다.
 def test_submitted_fields_preserve_original_prompt(handler):
     draft = {"fields": {**SHOP, "prompt": "변경"}, "submittedFields": {**SHOP, "shop": " 새 매장 "}}
