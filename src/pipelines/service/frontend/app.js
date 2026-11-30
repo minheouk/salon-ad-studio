@@ -21,7 +21,7 @@ dialog.innerHTML = `
              pattern="[0-9]{6,10}" maxlength="10" disabled>
       <button class="button button-plain" id="auth-resend" type="button">코드 다시 받기</button>
     </div>
-    <button class="button button-primary auth-action" type="submit">인증 코드 받기</button>
+    <button class="button button-primary button-brand auth-action" type="submit">인증 코드 받기</button>
   </form>
   <button class="button button-plain" id="auth-switch" type="button"></button>
   <p class="auth-status" role="status"></p>
@@ -38,6 +38,8 @@ const status = dialog.querySelector(".auth-status");
 const submit = dialog.querySelector(".auth-action");
 const switchMode = dialog.querySelector("#auth-switch");
 const resend = dialog.querySelector("#auth-resend");
+const previewLoginError = document.body.classList.contains("landing-page")
+  && new URLSearchParams(location.search).get("preview") === "login-error";
 let signup;
 let continueToCreate;
 
@@ -108,6 +110,7 @@ form.addEventListener("submit", (event) => {
     }
     dialog.close();
     if (continueToCreate) location.assign("./create.html");
+    else if (document.body.classList.contains("landing-page")) location.assign("./mypage.html");
     else document.dispatchEvent(new Event("onecut-authenticated"));
   });
 });
@@ -148,7 +151,11 @@ function updateAccountActions() {
   document.querySelectorAll("[data-account]").forEach((node) => { node.hidden = false; });
 }
 document.addEventListener("onecut-authenticated", updateAccountActions);
-if (document.querySelector("[data-guest]")) {
+if (previewLoginError) {
+  showAuth();
+  email.value = "nail@example.com";
+  status.textContent = "이메일 또는 비밀번호를 확인해 주세요.";
+} else if (document.querySelector("[data-guest]")) {
   void request("/api/auth/session", "GET").then(updateAccountActions, () => {});
 }
 
@@ -165,3 +172,32 @@ logoutButton?.addEventListener("click", async () => {
     logoutButton.disabled = false;
   }
 });
+
+// 좁은 화면에서 계정 메뉴의 열림 상태를 관리합니다.
+const menuToggle = document.querySelector(".landing-menu-toggle");
+const accountMenu = document.querySelector("#landing-account");
+if (menuToggle && accountMenu) {
+  const compactHeader = matchMedia("(max-width: 780px)");
+
+  function closeAccountMenu() {
+    menuToggle.setAttribute("aria-expanded", "false");
+  }
+
+  menuToggle.addEventListener("click", () => {
+    const expanded = menuToggle.getAttribute("aria-expanded") === "true";
+    menuToggle.setAttribute("aria-expanded", String(!expanded));
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!menuToggle.contains(event.target) && !accountMenu.contains(event.target)) closeAccountMenu();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !dialog.open && menuToggle.getAttribute("aria-expanded") === "true") {
+      closeAccountMenu();
+      menuToggle.focus();
+    }
+  });
+
+  compactHeader.addEventListener("change", closeAccountMenu);
+}
