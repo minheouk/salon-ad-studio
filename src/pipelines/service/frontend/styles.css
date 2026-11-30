@@ -267,7 +267,7 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
   max-width: none;
   min-height: 100svh;
   padding: 0;
-  background: var(--onecut-canvas);
+  background: #fff;
 }
 .ad-workspace .create-sidebar nav .button { justify-content: center; }
 .ad-workspace .photo-drop { border-color: #af95e2; background: #f7f3fd; }
@@ -282,7 +282,13 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 @media (forced-colors: active) {
   .brand-title-accent { -webkit-text-fill-color: currentColor; }
 }
-.ad-workspace .create-sidebar { border: 0; border-inline-end: 1px solid var(--line); border-radius: 0; padding: 20px clamp(12px, 2vw, 24px); }
+.ad-workspace .create-sidebar {
+  border: 0;
+  border-inline-end: 1px solid var(--line);
+  border-radius: 0;
+  padding: 20px clamp(12px, 2vw, 24px);
+  background: var(--onecut-canvas);
+}
 .workspace-sidebar { display: contents; }
 .workspace-sidebar-toggle { display: none; }
 .ad-workspace .create-main { border: 0; border-radius: 0; background: transparent; padding: clamp(20px, 5vw, 72px); }
@@ -376,7 +382,7 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
     height: 44px;
     border: 1px solid var(--line);
     border-radius: 0 10px 10px 0;
-    background: #fff;
+    background: var(--onecut-canvas);
     color: inherit;
     cursor: pointer;
   }
