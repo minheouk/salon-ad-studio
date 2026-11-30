@@ -28,7 +28,8 @@ from .retention import run_retention
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 MIB = 1024 * 1024
-FIELDS = ("shop", "instagramId", "businessHours", "booking", "prompt")
+SHOP_FIELDS = ("shop", "instagramId", "businessHours", "booking")
+FIELDS = (*SHOP_FIELDS, "prompt")
 CHAT_PREFIX = "/api/ad-sessions/"
 
 
@@ -290,6 +291,7 @@ class WebHandler(SimpleHTTPRequestHandler):
         current = self.ensure_chat(session_id)
         draft = json.loads(current["draft"]) if current else {}
         draft["fields"] = fields
+        draft["submittedFields"] = fields
         self.store.save(session_id, self.browser_owner(), draft, self.photo_record(photo))
         result_id = uuid4().hex
         images = self.model.generate(fields, photo.get_payload(decode=True), photo.get_content_type()) if self.model else [
@@ -312,16 +314,39 @@ class WebHandler(SimpleHTTPRequestHandler):
                 raise ApiError("NOT_FOUND", "작업을 찾을 수 없습니다.", HTTPStatus.NOT_FOUND)
             return current
         if len(self.store.list(self.browser_owner())) >= CHAT_LIMIT:
-            raise ApiError("CHAT_LIMIT_EXCEEDED", "저장된 채팅을 삭제한 뒤 다시 시도해 주세요.", HTTPStatus.CONFLICT)
+            raise ApiError("SESSION_LIMIT_REACHED", "저장된 채팅을 삭제한 뒤 다시 시도해 주세요.", HTTPStatus.CONFLICT)
         return None
 
     # 첨부 파일과 표시 이름을 보관합니다.
     def photo_record(self, part):
         return part.get_payload(decode=True), part.get_filename(), part.get_content_type()
 
+    # 편집한 매장 정보는 채팅 초안에 보관하고 최초 프롬프트는 기존 값에서 가져옵니다.
+    def save_submitted_fields(self, draft, current):
+        previous = json.loads(current["draft"]) if current else {}
+        submitted = draft.get("submittedFields")
+        if submitted is None:
+            submitted = previous.get("submittedFields")
+        if submitted is None:
+            draft.pop("submittedFields", None)
+            return
+        if not isinstance(submitted, dict) or not all(isinstance(submitted.get(name), str) for name in SHOP_FIELDS):
+            raise ApiError("INVALID_INPUT", "매장 정보를 확인해 주세요.", field="submittedFields")
+        original = previous.get("submittedFields") or (json.loads(current["fields"]) if current and current["fields"] else {})
+        prompt = original.get("prompt", draft["fields"].get("prompt"))
+        if not isinstance(prompt, str):
+            raise ApiError("INVALID_INPUT", "최초 프롬프트를 확인해 주세요.", field="prompt")
+        fields = {name: submitted[name].strip() for name in SHOP_FIELDS}
+        fields["prompt"] = prompt.strip()
+        validate_fields(fields)
+        draft["submittedFields"] = fields
+        for key in ("publishDraft", "caption"):
+            if key in previous:
+                draft.setdefault(key, previous[key])
+
     # 채팅 초안을 저장하되 결과 버전은 생성 및 수정 경로에서만 갱신합니다.
     def save_draft(self, chat_id):
-        self.ensure_chat(chat_id)
+        current = self.ensure_chat(chat_id)
         parts = {part.get_param("name", header="content-disposition"): part for part in self.read_multipart()}
         try:
             draft = json.loads(parts["draft"].get_payload(decode=True))
@@ -329,6 +354,7 @@ class WebHandler(SimpleHTTPRequestHandler):
                 raise ValueError
         except (KeyError, ValueError) as error:
             raise ApiError("INVALID_INPUT", "채팅 초안을 확인해 주세요.") from error
+        self.save_submitted_fields(draft, current)
         photo = parts.get("photo")
         if photo:
             validate_photo([photo])
@@ -341,14 +367,21 @@ class WebHandler(SimpleHTTPRequestHandler):
     def chat_payload(self, row):
         draft = json.loads(row["draft"])
         result = json.loads(row["result"]) if row["result"] else None
+        if result and "submittedFields" not in draft and row["fields"]:
+            draft["submittedFields"] = json.loads(row["fields"])
         return {**draft, "id": row["id"], **chat_timestamps(row["updated"]),
                 "apiResults": result, "hasResults": bool(result), "editCount": row["edits"],
                 "photoName": row["photo_name"], "photoType": row["photo_type"]}
 
+    # 채팅 목록에는 최근에 저장한 매장 이름이 표시됩니다.
+    def summary_fields(self, row):
+        draft = json.loads(row["draft"])
+        return draft.get("submittedFields") or draft.get("fields", {})
+
     # 저장된 초안을 목록용으로 요약합니다.
     def chat_summaries(self, include_policy=False):
         chats = [
-            {"id": row["id"], "fields": json.loads(row["draft"]).get("fields", {}),
+            {"id": row["id"], "fields": self.summary_fields(row),
              **chat_timestamps(row["updated"])}
             for row in self.store.list(self.browser_owner())
         ]
@@ -399,8 +432,8 @@ class WebHandler(SimpleHTTPRequestHandler):
         session = self.session(session_id, lock=True)
         common_prompt = self.edit_prompt(data.get("common_prompt", ""), "common_prompt")
         items = data.get("images")
-        if not isinstance(items, list) or not 1 <= len(items) <= 12:
-            raise ApiError("INVALID_INPUT", "수정할 네일팁 이미지를 1~12장 선택해 주세요.", field="images")
+        if not isinstance(items, list) or not 1 <= len(items) <= 13:
+            raise ApiError("INVALID_INPUT", "수정할 이미지를 1~13장 선택해 주세요.", field="images")
         targets = [self.edit_target(item, common_prompt) for item in items]
         if len({target[0] for target in targets}) != len(targets):
             raise ApiError("INVALID_INPUT", "같은 이미지를 중복 선택할 수 없습니다.", field="images")
@@ -446,13 +479,17 @@ class WebHandler(SimpleHTTPRequestHandler):
                 results.append({"image_id": target[0], "error": body})
         return results
 
-    # 최신 결과 네일팁의 파일과 각 프롬프트를 그대로 전달합니다.
+    # 가격표는 개별 지시만 보내고 네일팁은 공통 지시도 전달합니다.
     def edit_item(self, session_id, target, version, active_ids):
         image_id, common_prompt, image_prompt = target
         image = self.store.image(image_id) if image_id in active_ids else None
-        if not image or (image["chat_id"], image["kind"]) != (session_id, "nail_tip"):
-            raise ApiError("INVALID_INPUT", "이 채팅에서 수정할 수 있는 네일팁 이미지를 선택해 주세요.", field="image_id")
+        if not image or image["chat_id"] != session_id or image["kind"] not in ("nail_tip", "price_table"):
+            raise ApiError("INVALID_INPUT", "이 채팅에서 수정할 수 있는 이미지를 선택해 주세요.", field="image_id")
         kind = image["kind"]
+        if kind == "price_table":
+            if not image_prompt:
+                raise ApiError("INVALID_INPUT", "가격표에는 이미지별 수정 프롬프트를 사용해 주세요.", field="image_prompt")
+            common_prompt = ""
         content = self.model.edit(image["content"], common_prompt, image_prompt) if self.model else sample_png(kind, 3 + version)
         return create_image(self.store, session_id, kind, content)
 
@@ -471,9 +508,10 @@ class WebHandler(SimpleHTTPRequestHandler):
         images = self.store.selected_images(session_id, image_ids)
         if len(images) != len(image_ids):
             raise ApiError("INVALID_INPUT", "현재 작업에 속한 이미지만 선택해 주세요.", field="image_ids")
-        fields = json.loads(session["fields"])
+        draft = json.loads(session["draft"])
+        fields = draft.get("submittedFields") or json.loads(session["fields"])
         if self.model:
-            shop_fields = {name: fields[name] for name in FIELDS if name != "prompt"}
+            shop_fields = {name: fields[name] for name in SHOP_FIELDS}
             return self.model.copy(shop_fields, [images[image_id] for image_id in image_ids])
         caption = (f'{fields["shop"]} 이달의 아트\n인스타그램 @{fields["instagramId"]}\n'
                    f'영업시간 {fields["businessHours"]}\n예약 {fields["booking"]}')
