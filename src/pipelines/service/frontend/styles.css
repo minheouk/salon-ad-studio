@@ -292,23 +292,15 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 .workspace-sidebar { display: contents; }
 .workspace-sidebar-toggle { display: none; }
 .ad-workspace .create-main { border: 0; border-radius: 0; background: transparent; padding: clamp(20px, 5vw, 72px); }
-.ad-workspace :is(#create-title, .create-form, .result-panel) { max-width: 840px; margin-inline: auto; }
+.ad-workspace :is(#create-title, .create-form) { max-width: 840px; margin-inline: auto; }
+.ad-workspace .create-main:has(.result-panel:not([hidden])) { padding-inline: max(20px, 6.25%); }
 .ad-workspace #create-title { text-align: center; }
 .sidebar-shop { width: 100%; margin-top: 20px; }
 .sidebar-shop-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .sidebar-shop h2 { margin: 0; font-size: .92rem; }
-.sidebar-shop-heading .button { padding: 5px; color: var(--accent); font-size: .78rem; }
 .sidebar-shop dl { display: grid; gap: 4px; margin: 0; font-size: .85rem; }
-.sidebar-shop dl[hidden] { display: none; }
 .sidebar-shop dt { color: var(--muted); font-size: .75rem; }
 .sidebar-shop dd { margin: 0 0 8px; font-weight: 650; overflow-wrap: anywhere; }
-.sidebar-shop-form { display: grid; gap: 8px; }
-.sidebar-shop-form[hidden] { display: none; }
-.sidebar-shop-form label { display: grid; gap: 4px; font-size: .78rem; }
-.sidebar-shop-form input { width: 100%; min-width: 0; padding: 7px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
-.sidebar-shop-form input:focus { border-color: var(--accent); outline: none; }
-.sidebar-shop-form .button { padding: 7px 10px; }
-.sidebar-shop-form p { margin: 0; font-size: .8rem; }
 .prompt-example { margin: 0; color: var(--muted); font-size: .875rem; }
 .submitted-prompt { justify-self: end; max-width: 85%; margin: 0; padding: 10px 16px; border-radius: 16px; background: #eee5fa; white-space: pre-wrap; overflow-wrap: anywhere; }
 .create-main h1 {
@@ -457,10 +449,26 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 
 /* 생성 결과의 제목과 이미지 카드, 개별 수정 지시를 배치합니다. */
 .result-panel { display: grid; gap: 22px; }
-.result-grid { align-items: stretch; }
+.result-timeline { display: grid; gap: 22px; min-width: 0; container-type: inline-size; }
+.result-composer, .result-panel > .create-actions { margin-inline: 5%; }
+.result-grid {
+  grid-template-columns: repeat(3, minmax(0, 240px));
+  gap: 16px;
+  align-items: stretch;
+}
+@container (width < 572px) {
+  .result-grid { grid-template-columns: repeat(2, minmax(0, 240px)); }
+}
+@container (width < 376px) {
+  .result-grid { grid-template-columns: minmax(0, 240px); }
+}
 .result-grid figure { display: flex; flex-direction: column; background: #fff; }
 .result-grid .result-image-edit { margin-top: auto; }
 .result-grid .image-placeholder { aspect-ratio: 1 / 1; }
+.result-image-zoom { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.result-image-zoom:focus-visible { outline: 3px solid currentColor; outline-offset: -3px; }
+.image-zoom-dialog { width: fit-content; max-width: calc(100% - 32px); padding: 48px 12px 12px; }
+.image-zoom-dialog img { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100dvh - 96px); margin-inline: auto; }
 .result-image-edit { display: grid; gap: 8px; padding: 0 10px 10px; }
 .result-image-edit .button { white-space: normal; padding-inline: 6px; }
 .image-prompt-summary { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
@@ -472,6 +480,19 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 .image-edit-dialog { width: min(100% - 32px, 450px); background: var(--onecut-canvas); }
 .image-edit-preview { display: grid; justify-items: center; gap: 6px; margin-bottom: 16px; font-weight: 700; }
 .image-edit-preview .image-placeholder { width: 112px; aspect-ratio: 1 / 1; border-radius: 8px; }
+.image-edit-preview .result-image-zoom { width: auto; max-width: 100%; border-radius: 8px; }
+.image-edit-preview .result-image-zoom:disabled { cursor: default; }
+.image-edit-preview .result-image-zoom[aria-pressed="true"] { width: 100%; cursor: zoom-out; }
+.image-edit-preview .result-image-zoom[aria-pressed="true"] .image-placeholder {
+  width: 100%;
+  aspect-ratio: auto;
+  background: transparent;
+}
+.image-edit-preview .result-image-zoom[aria-pressed="true"] img {
+  height: auto;
+  max-height: 42dvh;
+  object-fit: contain;
+}
 .image-edit-dialog .create-actions { margin-top: 8px; }
 
 /* 시험용 선택 컨트롤과 처리 상태 안내를 표시합니다. */
