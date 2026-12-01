@@ -1,0 +1,298 @@
+CLEAR_PAINT_EN = (
+    " Where the design (or a tip description) says a part is clear / transparent, paint that part as glossy clear "
+    "gel through which this hand's own natural nail shows (pinkish nail bed, natural free edge) - not the background "
+    "color of image 2, not white, not grey and not the old polish (remove the old color there too). Decorations on a "
+    "clear part (bows, lace, charms, dots, stickers) sit on top of the clear gel exactly where described."
+)
+
+
+# '글자 · 로고 · 워터마크 금지'는 새로 생기는 것만 막아요. 손톱 디자인 안의 캐릭터 · 글자 · 로고 · 모티프는 그대로 옮겨요
+#   (올리는 팁 · 디자인 사진은 사용 허가를 받은 것 - 디자인은 바꾸지 않고 그대로)
+NAIL_ART_KEEP_EN = (
+    " This ban never applies to the nail design itself: characters, letters, logos and motifs that are part of the "
+    "nail art in the design images are copied onto the nails exactly as they are - never removed, blurred, "
+    "simplified, replaced or changed."
+)
+
+
+# ---------------------------------------------------------------------------------------------- 배너
+NAIL_TIP_EN = {"stiletto": "sharp pointed", "almond": "softly pointed", "coffin": "flat, tapered (ballerina)",
+               "square": "straight, square", "squoval": "squared with soft corners", "oval": "rounded oval",
+               "round": "round", "unknown": "natural"}
+
+
+TIP_SHAPE_EN = {
+    "square": "SQUARE - perfectly straight, flat free edge with sharp 90-degree corners, straight parallel side walls",
+    "squoval": "SQUOVAL - straight flat free edge with only slightly softened corners, straight side walls",
+    "round": "ROUND - the free edge is an even semicircle following the fingertip, side walls straight",
+    "oval": "OVAL - long side walls that curve evenly into an egg-shaped rounded free edge",
+    "almond": "ALMOND - side walls taper gradually to a narrow, softly rounded point at the center",
+    "coffin": "COFFIN (BALLERINA) - side walls taper inward and end in a straight, flat, narrow free edge with crisp corners",
+    "stiletto": "STILETTO - side walls taper sharply all the way to a sharp point",
+}
+
+
+POINTED_EN = (
+    " POINTED NAILS ({shape}): these are long pointed press-on tips. Every nail must be ONE smooth tapered nail that "
+    "starts at the cuticle of the real nail and narrows to a single point exactly on the finger's center line, "
+    "pointing straight along the direction the finger extends (continue the line from the cuticle through the middle "
+    "of the real nail). The laid cut-outs are only approximate: correct each one's angle, position and taper as "
+    "needed so the point is centered and aligned with its own finger and the nail sits flush on the nail bed - never "
+    "bend the point sideways, never cut it short, blunt or square it. Keep the tip's full length extending beyond the "
+    "fingertip (repaint whatever is behind the extension) and keep every motif of the design at the same relative "
+    "place along the nail (studs, dots, letters, charms stay at the same fraction from cuticle to point, letters run "
+    "along the nail)."
+)
+
+
+POINTED_THUMB_EN = (
+    " THUMB (pointed set): the thumb is usually seen at an angle or from the side, so its laid cut-out is only a hint "
+    "for the design. Re-render the thumb nail much more freely than the other nails: give it the same pointed shape "
+    "and a full length that suits the thumb, with the point aimed exactly along the thumb's direction, sitting flush "
+    "on the thumb's own nail bed from its cuticle, with correct perspective, curvature, shading and highlights - "
+    "change its outline, angle, size and position as much as needed so it looks naturally worn, while keeping its "
+    "design (colors, motifs and their order from cuticle to point)."
+)
+
+
+THUMB_FREE_EN = (
+    " THUMB - re-render it, do not copy the pasted cut-out: the thumb sits at a different angle from the other "
+    "fingers (often turned toward the camera at an angle or seen partly from the side), so in image 1 its tip is "
+    "pasted only FAINTLY as a rough hint of where it goes and which design it has. Paint the thumb nail anew, much "
+    "more freely than the other nails: it must sit flush on the thumb's own nail bed, start at the thumb's cuticle, "
+    "follow the thumb's direction, width and curvature, with correct perspective/foreshortening for this view, and "
+    "the same lighting, shading, gloss and skin contact as the other nails - like a real press-on worn on that thumb, "
+    "never a flat sticker or a cut-out pasted on top. Change its outline, angle, size and position as much as "
+    "needed for that, while keeping its design (colors, motifs, charms and their order from cuticle to free edge) "
+    "and the set's nail shape and length."
+)
+
+
+SCENE_PROMPT = (
+    "Image 1 is a lifestyle photo of a woman's hand holding {obj}. Image 2 is a nail art design reference. "
+    "Edit image 1 in three ways and keep everything else. "
+    "(1) NAILS: completely replace the old nail polish on every visible fingernail with the nail design from image "
+    "2 - the same base colors, patterns, decorations, finish and accent nails, adapted to each nail's angle, "
+    "curvature and the photo's lighting, with realistic gloss and clean cuticle lines. No trace of the old nail "
+    "color may remain. Copy the nail design EXACTLY as it is in image 2 - do not change, simplify, restyle, "
+    "recolor, add to or invent any part of it, and never shift its colors toward the new drink or background "
+    "(the drink and background are changed to suit the nails, never the other way round)." + CLEAR_PAINT_EN + " {nails} "
+    "(2) DRINK: change the color of the {drink_word} to: {drink}. Keep the same glass/cup/bottle shape, liquid "
+    "level, garnish position, bubbles, foam, reflections and refraction - only its color and look change. "
+    "(3) BACKGROUND: replace the background with: {bg}. Keep a similar camera angle and shallow depth of field so "
+    "the hand and drink stay sharp and the nails are the focal point. "
+    "Keep the hand, finger positions, pose, skin tone, rings and bracelets, the held object and the framing exactly "
+    "as in image 1. Photo-real, premium advertising photo. Absolutely no text, letters, brand or shop names, "
+    "banners, captions, watermarks or logos anywhere in the image." + NAIL_ART_KEEP_EN + " No extra fingers."
+)
+
+
+OWN_SHAPE_TIP_EN = (
+    "Each nail takes the outline, free-edge shape and length of its OWN tip image (the whole tip from its top end to "
+    "its bottom end becomes the nail from the fingertip to the cuticle), so the WHOLE design is visible along the full "
+    "nail; nails stay fully inside the picture.")
+
+
+
+
+ORIGINAL_SET_EN = (
+    " ORIGINAL TIP SET - THE TRUE SOURCE: image {n} is the ORIGINAL photo of this press-on tip set as the customer "
+    "uploaded it, with the tips side by side from left to right = 1 thumb, 2 index, 3 middle, 4 ring, 5 little finger "
+    "(free edge at the top). The program's cut-outs (laid FAINTLY in image 1 and shown one by one) were cut "
+    "automatically and can be WRONG: cropped or clipped edges, wrong outline, missing or squashed parts, stretched or "
+    "tilted design, background or neighbouring tips mixed in. Use the cut-outs ONLY to know which finger gets which "
+    "tip. For every nail, look at that tip in the ORIGINAL photo and take its real design from there - the complete "
+    "design with its true proportions, colors, translucency, glitter, patterns, characters and 3D charms (bows, "
+    "rhinestones, pearls, raised figures) intact and in the same places from cuticle to free edge, and the tip's own "
+    "nail shape and length. Then refine it so it sits naturally on this hand's own nail: correct perspective, "
+    "curvature and lighting, clean outline, no cut-out edges, seams, halos or background bits. Do not copy the "
+    "mistakes of the cut-outs."
+)
+
+
+ORIGINAL_MID_EN = (
+    " ORIGINAL TIP SET: image {n} is the ORIGINAL photo of this press-on tip set as the customer uploaded it, with the "
+    "tips side by side from left to right = 1 thumb, 2 index, 3 middle, 4 ring, 5 little finger (free edge at the "
+    "top). Use BOTH sources: the program's cut-outs (laid in image 1 and shown one by one) for which finger gets which "
+    "tip and how each design is laid out along the nail, and the ORIGINAL photo to see the true colors, translucency, "
+    "glitter and 3D charms and to correct anything the automatic cut-outs got wrong (clipped edges, wrong outline, "
+    "missing or squashed parts, tilted design, background or neighbouring tips mixed in). Then refine each nail so it "
+    "sits naturally on this hand's own nail, with no cut-out edges, seams, halos or background bits."
+)
+
+
+ORIGINAL_LOW_EN = (
+    " ORIGINAL TIP SET: image {n} is the ORIGINAL photo of this press-on tip set (left to right = 1 thumb ... 5 little "
+    "finger, free edge at the top). The program's cut-outs are the main source of each design; look at the original "
+    "photo only to fix obvious cutting mistakes (clipped edges, missing parts, background bits) and to check charms "
+    "and colors."
+)
+
+
+SCENE_STRICT_EN = "never redesign, simplify or recolor it, and "     # 장면 프롬프트의 엄격한 문장 (자연스러움 높으면 빼요)
+
+
+SCENE_NATURAL_MID_EN = (
+    " NATURAL FIT (balanced): keep every design clearly recognizable - the same base color, finish, main motifs, "
+    "charms and where they sit along the nail - but do NOT copy the reference images pixel by pixel. Re-draw each nail as "
+    "a real press-on worn on this hand: its outline, curvature, side walls and perspective follow the hand's own nail "
+    "and this camera angle, with the photo's light, gloss, shading and a soft contact shadow at the skin. Small "
+    "details may be redrawn slightly so they wrap naturally around the curved nail. No hard cut lines, flat "
+    "rectangles, halos, floating parts or mismatched lighting."
+)
+
+
+SCENE_NATURAL_HIGH_EN = (
+    " PRIORITY - NATURAL LOOK FIRST: the most important thing is that the nails look like a real, freshly done "
+    "manicure on this hand in this photo - never like stickers or cut-outs. Keep each nail's design recognizable (the "
+    "same base color, finish, main motifs and where they sit along the nail), but tiny details may be softened or "
+    "simplified when that makes the nail look more natural. Give every nail a real nail shape that grows from the "
+    "cuticle and sits flush on the finger, smooth side walls, natural curvature and correct perspective for this "
+    "view, a glossy gel surface with highlights and shading from the photo's light, and a soft contact shadow where "
+    "it meets the skin. Blend all edges - no hard cut lines, flat rectangles, floating parts, halos or mismatched "
+    "lighting."
+)
+
+
+SCENE_EXACT_EN = (" EXACT COPY: copy every design exactly as in the references - never redesign, simplify or "
+                  "recolor it.")
+
+
+SCENE_FROM_GUIDE_PROMPT = (
+    "Image 1 is a lifestyle photo of a woman's hand holding {obj}. Give its nails a new press-on tip set and edit it "
+    "in three ways, keeping everything else. "
+    "(1) NAILS: {refs} The fingers of image 1 that get a nail: {fingers}{missing}. Put each finger's design on the SAME "
+    "finger of image 1 (the thumb's design on the thumb, the index finger's on the index finger, ...). Match fingers by "
+    "which finger they are, never by where they sit in the picture - the photos have different hands, poses and angles. "
+    "Never move, swap or mirror designs between fingers and never add the design of a finger that is not listed. Paint "
+    "every listed nail as a real press-on worn on this hand's OWN nail: it starts at this finger's cuticle and follows "
+    "its side walls, curvature, angle and perspective, with the tip set's nail shape and length (longer tips reach "
+    "past the fingertip - repaint what is behind them; where a tip is shorter, show bare fingertip skin), this photo's "
+    "light, gloss, shadows and a soft contact shadow, and no trace of the old polish. Keep each design's colors, "
+    "finish, translucency, patterns, 3D charms, characters and letters and where they sit along the nail (fingertip "
+    "part at the fingertip, cuticle part at the cuticle), and never shift its colors toward the new drink or "
+    "background." + CLEAR_PAINT_EN + " "
+    "{drink_part}(3) BACKGROUND: replace the background with: {bg}. Keep a similar camera angle and shallow depth of "
+    "field so the hand and drink stay sharp and the nails are the focal point. "
+    "Keep the hand, finger positions, pose, skin tone, rings and bracelets, the held object and the framing exactly "
+    "as in image 1. Photo-real, premium advertising photo. Absolutely no text, letters, logos, captions or "
+    "watermarks anywhere in the image." + NAIL_ART_KEEP_EN + " No extra fingers."
+)
+
+
+SCENE_REF_GUIDE_EN = (
+    "Image {g} shows this SAME tip set already worn on another {side} hand - thumb, index, middle, ring and little "
+    "finger each wearing its own tip, the right way up (free edge at the fingertip) and in the right shape: read from "
+    "it which design goes on which finger and how each looks when worn. Copy only its nails, never its hand, pose, "
+    "mirror or background. "
+)
+
+
+SCENE_REF_ORIGINAL_EN = (
+    "Image {o} is the ORIGINAL photo of the tip set as the customer uploaded it, the tips side by side from left to "
+    "right = 1 thumb, 2 index, 3 middle, 4 ring, 5 little finger (free edge at the top): the true colors, details and "
+    "charms of every tip. "
+)
+
+
+
+
+# 팁 비율대로 손톱 길이를 바꿨을 때 (TIP_KEEP_LENGTH) 장면 · 동그란 사진 프롬프트에서 바꿔 끼우는 문장
+OUTLINE_FOLLOW_EN = "follow the real nail's outline, free edge, curvature, angle and perspective"
+
+
+OUTLINE_KEEP_LEN_EN = ("keep each nail's LENGTH and free-edge shape exactly as laid in image 1 (they come from its "
+                       "press-on tip) while following the real nail's cuticle, side walls, curvature, angle and perspective")
+
+
+TIP_LENGTH_EN = (
+    " NAIL LENGTH: the laid tips already have their final length. Where a tip is shorter than the hand's original nail, "
+    "the rest of the original nail is gone - show natural bare fingertip skin there (no old polish, no gap, no grey, "
+    "white or silver band). Where a tip reaches past the original nail, it extends beyond the fingertip like a long "
+    "press-on nail: repaint whatever is behind it (skin, glass, drink, background) so it sits naturally in the scene."
+)
+
+
+# 참조용 손(거울 잡은 손)에 팁 씌우기 - Image-2 저렴한 품질. 팁은 프로그램이 이미 손톱 자리에 순서 · 방향대로 붙여 둠
+WORN_GUIDE_PROMPT = (
+    "Image 1 is a close-up photo of a woman's hand holding a round silver compact mirror. Press-on nail tips "
+    "have been roughly laid on its nails as flat cut-outs by a program, one per finger in the right order and "
+    "direction (thumb, index, middle, ring, little finger; the top of each tip at the fingertip): this placement only "
+    "tells you WHICH design goes on WHICH nail and which way up. The same tips are shown one by one: {names}. "
+    "Re-render every one of these nails so the design looks naturally painted on / worn on the hand's OWN fingernail, "
+    "not pasted: follow the real nail's outline, free edge, curvature, angle and perspective, match the photo's soft "
+    "lighting, shadows, reflections and gloss, give clean cuticle and side walls, and remove every cut-out edge, "
+    "rectangle, halo, seam, whitened or background patch from the tip photos and any leftover old pink polish. Use "
+    "the one-by-one tip images only as the source of each design (ignore their whitened backgrounds). Every finger "
+    "keeps exactly the design that is on it now, in the same direction - never move, swap, mirror or rotate a design. "
+    "Do not change the designs at all: the same colors, translucency, patterns, decorations, charms, characters, "
+    "letters, positions along the nail and sizes, the same finish." + CLEAR_PAINT_EN + " "
+    "Keep the hand, pose, skin, mirror, sweater, background and framing exactly as in image 1. "
+    "No text, labels or watermarks. The tip designs are licensed originals: reproduce them exactly, never alter them."
+)
+
+
+GUIDE_STRICT_EN = (
+    "Do not change the designs at all: the same colors, translucency, patterns, decorations, charms, characters, "
+    "letters, positions along the nail and sizes, the same finish.",
+    "The tip designs are licensed originals: reproduce them exactly, never alter them.",
+)
+
+
+GUIDE_NATURAL_EN = (
+    " PRIORITY FOR THIS PHOTO: it will be shown small, so the most important thing is that the nails look like a "
+    "real, freshly done manicure on this hand - not like stickers or cut-outs. Keep each nail's design recognizable "
+    "(the same base color, finish, main motifs and where they sit along the nail), but tiny details may be softened "
+    "or simplified when that makes the nail look more natural. Give every nail a real nail shape that grows from "
+    "the cuticle and sits flush on the finger, smooth side walls, natural curvature, a glossy gel surface with "
+    "highlights and shading from the photo's light, and a soft contact shadow where it meets the skin. Blend all "
+    "edges - no hard cut lines, flat rectangles, floating parts, halos or mismatched lighting."
+)
+
+
+SCENE_OBJ = {"레드와인": ("a glass of red wine", "wine"), "스파클링": ("a flute of sparkling wine", "sparkling wine"),
+             "머그": ("a cup of coffee latte", "coffee/latte"), "위스키": ("a glass of whisky", "whisky"),
+             "칵테일": ("a cocktail glass", "cocktail"), "향수": ("a perfume bottle", "perfume liquid (and the glass bottle tint)")}
+
+
+# 팁 방향 규칙 (고정): 팁 하나에서 긴 쪽 = 손톱의 위아래(길이) 축, 그 긴 축의 위쪽 끝 = 손톱 바깥쪽(끝, free edge)
+TIP_ORIENT_EN = (
+    "Orientation rule for every tip: the tips stand upright in the photo - the TOP end of each tip (nearer the top of "
+    "the image) is its FREE EDGE (toward the fingertip, the way the finger extends) and its BOTTOM end is the "
+    "cuticle/base, whatever their widths. Never turn a tip upside down."
+)
+
+
+# 잘라 보낸 팁 사진을 손톱에 옮기는 규칙: 팁 사진은 프로그램이 이미 세워 둠 (긴 쪽 = 세로, 세트 사진의 위쪽 끝 = 위)
+#   디자인은 그대로 옮기기만 - 다시 그리기 · 색 바꾸기 · 단순화 · 추가 금지
+TIP_TRANSFER_EN = (
+    "THE TIP IMAGES ARE THE EXACT DESIGNS - TRANSFER THEM, DO NOT REDESIGN THEM. Every tip image has already been "
+    "turned upright by the program: its LONG side runs along the nail's length (fingertip <-> cuticle), its TOP "
+    "end (the end that was at the top of the customer's set photo) is the FREE EDGE at the fingertip and its "
+    "BOTTOM end is the CUTICLE - whichever end is wider. "
+    "Lay each tip image onto its nail like a press-on nail: the tip's long axis along the nail's length, its top at "
+    "the fingertip and its bottom at the cuticle - never upside down, sideways or mirrored. Only fit it to the nail: "
+    "scale it to the nail size, follow the nail's angle, perspective and curvature, and match the photo's lighting "
+    "and gloss. Everything else stays exactly as in the tip image: the same colors and translucency (no recoloring, "
+    "no color shift toward the drink or background), the same pattern, the same decorations (3D charms, bows, "
+    "beads, stickers, dots, stars, lines) at the same positions along the nail and in the same sizes and "
+    "proportions, the same finish, and the same clear parts. Do not add, remove, simplify, restyle, blend or "
+    "reinterpret anything, and never move a detail to another place on the nail or to another nail. Ignore only "
+    "the background around each tip (and any parts of neighbouring tips at the edges of a tip image)."
+)
+
+
+ORIENT_RELATIVE_EN = (
+    " ANGLE RELATIVE TO THE NAIL: a character or motif may already be drawn sideways, tilted or upside down ON THE TIP "
+    "ITSELF (e.g. a face whose eyes run along the nail, charms along one side edge). Judge every motif by its position "
+    "and angle relative to the nail in the tip image - not by whether it looks upright to the viewer - and keep that "
+    "relation exactly: the parts near the tip image's free edge stay near the free edge, the parts along its left / "
+    "right side stay along the same side, and its tilt to the nail's long axis stays the same."
+)
+
+
+ORIENT_LAID_EN = (
+    " Image 1 already shows every design turned this way on its nail: match the motif angles and positions laid in "
+    "image 1 and never rotate, straighten or re-arrange a motif (or move its eyes, ears, charms or dots) beyond that, "
+    "even when the original photo shows the tip upright."
+)

@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>손톱 끝·뿌리·상자 편집기 - 네일샷</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; background: #1e1f24; color: #e8e8ec; display: flex; height: 100vh; }
+  #side { width: 330px; padding: 14px; background: #26272d; overflow-y: auto; border-right: 1px solid #383a42; }
+  #side h1 { font-size: 16px; margin: 0 0 10px; }
+  #side h2 { font-size: 13px; margin: 14px 0 6px; color: #fff; }
+  button, label.btn { display: block; width: 100%; margin: 5px 0; padding: 8px 10px; font: inherit; font-size: 13px; color: #fff; background: #3a3d47; border: 1px solid #4a4d58; border-radius: 6px; cursor: pointer; text-align: left; }
+  button:hover, label.btn:hover { background: #474b57; }
+  button.main { background: #c2185b; border-color: #d81b60; }
+  button.main:hover { background: #d81b60; }
+  input[type=file] { display: none; }
+  .help { font-size: 12px; line-height: 1.6; color: #b9bac2; margin-top: 14px; padding-top: 12px; border-top: 1px solid #383a42; }
+  .help b { color: #fff; }
+  #status { font-size: 12px; color: #9fd29f; margin: 8px 0; min-height: 18px; white-space: pre-line; }
+  #status.err { color: #ff8a80; }
+  #imgs { font-size: 12px; max-height: 190px; overflow-y: auto; border: 1px solid #383a42; border-radius: 6px; }
+  #imgs div { padding: 4px 7px; cursor: pointer; display: flex; justify-content: space-between; gap: 6px; }
+  #imgs div:hover { background: #33353d; }
+  #imgs div.sel { background: #c2185b55; }
+  #imgs div.noimg { color: #777; }
+  #imgs .cnt { color: #9fd29f; flex: none; }
+  #imgs .cnt.part { color: #ffd54f; }
+  #fingers div { display: flex; align-items: center; gap: 6px; padding: 5px 7px; border-radius: 5px; cursor: pointer; font-size: 13px; }
+  #fingers div:hover { background: #33353d; }
+  #fingers div.sel { background: #c2185b55; outline: 1px solid #d81b60; }
+  #fingers .nm { width: 52px; }
+  #fingers .st { flex: 1; font-size: 11px; color: #9a9ba3; }
+  #fingers .st.ok { color: #9fd29f; }
+  #fingers input { margin: 0; }
+  .opt { font-size: 12px; margin: 6px 0; display: flex; align-items: center; gap: 6px; }
+  .opt input[type=range] { flex: 1; }
+  .opt .v { width: 40px; text-align: right; color: #fff; }
+  .opt .lb { width: 74px; }
+  .row { display: flex; gap: 6px; } .row button { flex: 1; text-align: center; padding: 7px 4px; }
+  select { width: 100%; padding: 6px; background: #3a3d47; color: #fff; border: 1px solid #4a4d58; border-radius: 6px; font: inherit; font-size: 13px; }
+  #boxInfo { font-size: 11px; color: #9a9ba3; margin: 4px 0; }
+  #boxPanel.off { opacity: .4; pointer-events: none; }
+  #wrap { flex: 1; position: relative; overflow: hidden; }
+  canvas { display: block; }
+  #empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #8a8b93; font-size: 15px; pointer-events: none; text-align: center; line-height: 1.8; }
+  #hud { position: absolute; left: 12px; top: 10px; background: #000a; padding: 6px 10px; border-radius: 6px; font-size: 14px; pointer-events: none; display: none; }
+  #hud b { color: #ffeb3b; }
+</style>
+</head>
+<body>
+<div id="side">
+  <h1>손톱 끝·뿌리·상자 편집기</h1>
+  <button class="main" id="bDir">① 폴더 열기 (nailhand 또는 reference)</button>
+  <label class="btn" id="lDirFallback" style="display:none">① 폴더 열기 (읽기 전용 · 저장은 다운로드)<input type="file" id="fDir" webkitdirectory multiple></label>
+  <div id="status"></div>
+
+  <h2>사진</h2>
+  <div id="imgs"><div style="color:#8a8b93;cursor:default">폴더를 열면 hand_fingers.json 의 사진이 나와요</div></div>
+  <div class="row"><button id="bPrev">◀ 이전 (PgUp)</button><button id="bNext">다음 (PgDn) ▶</button></div>
+  <div id="handRow" style="display:none"><h2>손</h2><select id="sHand"></select></div>
+
+  <h2>손가락 <span style="font-weight:normal;color:#9a9ba3;font-size:11px">(체크 = 사진에서 보임)</span></h2>
+  <div id="fingers"></div>
+  <div class="row"><button id="bClrF">이 손가락 지우기</button><button id="bUndo">되돌리기</button></div>
+
+  <div id="boxPanel">
+    <h2>손톱 상자 (고른 손가락)</h2>
+    <div id="boxInfo">-</div>
+    <div class="opt"><span class="lb">끝 둥글기</span><input type="range" id="rTip" min="0" max="1" step="0.01"><span class="v" id="vTip">-</span></div>
+    <div class="opt"><span class="lb">뿌리 둥글기</span><input type="range" id="rBase" min="0" max="1" step="0.01"><span class="v" id="vBase">-</span></div>
+    <div class="row"><button id="bWm">폭 − <small>[</small></button><button id="bWp">폭 + <small>]</small></button><button id="bLm">길이 − <small>{</small></button><button id="bLp">길이 + <small>}</small></button></div>
+    <div class="row"><button id="bRl">↺ 회전 <small>,</small></button><button id="bRr">↻ 회전 <small>.</small></button><button id="bRect">직사각형으로 <small>R</small></button></div>
+    <div class="row"><button id="bCopyShape">둥글기를 이 사진 전체에</button></div>
+    <label class="opt"><input type="checkbox" id="cHalf"> 옆면 · 일부만 보임 (엄지 옆모습 등)</label>
+    <div class="opt" id="halfRow" style="display:none"><span class="lb">보이는 폭</span><input type="range" id="rVis" min="0.2" max="0.95" step="0.01"><span class="v" id="vVis">-</span></div>
+    <div class="row" id="sideRow" style="display:none"><button id="bSide">가려진 쪽 바꾸기 <small>V</small></button></div>
+  </div>
+
+  <h2>저장</h2>
+  <label class="opt"><input type="checkbox" id="cPos" checked> nail_positions.json 에도 같이 반영 (서버가 팁 붙일 때 실제로 읽는 tip·base·w + box)</label>
+  <label class="opt"><input type="checkbox" id="cXY" checked> 고친 손가락의 x, y 를 상자 가운데로 갱신</label>
+  <button class="main" id="bSave">② JSON 저장 (Ctrl+S)</button>
+
+  <div class="help">
+    <b>1. 끝·뿌리 찍기</b><br>
+    손가락을 고르고 <b>손톱 끝(tip)</b> → <b>손톱 뿌리(base)</b> 순서로 클릭해요. 두 점을 찍으면 상자가 생기고 다음 손가락으로 넘어가요.<br><br>
+    <b>2. 상자 조절</b> (고른 손가락)<br>
+    <b>네모 꼭짓점</b> 끌기 = 모양 자유 변형 (원근·기울기)<br>
+    <b>끝/뿌리 점</b> 끌기 = 그 변 통째로 이동 (길이·방향)<br>
+    <b>옆변 가운데 ◆</b> 끌기 = 폭 (Shift = 그 변만)<br>
+    <b>위쪽 동그라미</b> 끌기 = 회전 · <b>상자 안</b> 끌기 = 통째로 이동<br>
+    다른 손톱 상자 안을 클릭하면 그 손가락이 골라져요.<br><br>
+    <b>3. 일부만 보이는 손톱</b> (엄지 옆모습 등)<br>
+    상자는 <b>보이는 부분</b>에만 맞추고 <b>옆면 · 일부만 보임</b>을 켜요. <b>보이는 폭</b> = 손톱 전체 폭 중 보이는 비율, <b style="color:#ff5252">빨간 선</b> = 손톱이 돌아 들어가 안 보이는 쪽 (<b>V</b> 로 바꾸기). 점선은 가려진 부분까지 그린 손톱 전체예요.<br><br>
+    <b>단축키</b><br>
+    <b>1~5</b> 손가락 · <b>T</b>/<b>B</b> 끝/뿌리 다시 찍기 · <b>H</b> 보임/안 보임 · <b>Del</b> 지우기 · <b>[ ]</b> 폭 · <b>{ }</b> 길이 · <b>, .</b> 회전 · <b>R</b> 직사각형으로 · <b>방향키</b> 상자 1px 이동 · <b>Ctrl+Z</b> 되돌리기 · <b>PgUp/PgDn</b> 사진<br><br>
+    <b>화면</b>: <b>휠</b> 확대 · <b>오른쪽 버튼</b>/<b>스페이스+끌기</b> 이동 · <b>F</b> 맞추기<br><br>
+    Chrome / Edge 에서 열면 폴더의 JSON 파일에 <b>바로 덮어써요</b>. (원본 백업: _backup_20261126_points)
+  </div>
+</div>
+<div id="wrap"><canvas id="cv"></canvas><div id="hud"></div>
+  <div id="empty">왼쪽 위 <b>① 폴더 열기</b>로<br>nailhand 또는 reference 폴더를 골라 주세요</div></div>
+<script>
+const FINGERS = ['thumb', 'index', 'middle', 'ring', 'little'];
+const KO = { thumb: '엄지', index: '검지', middle: '중지', ring: '약지', little: '새끼' };
+const FCOL = { thumb: '#ff5252', index: '#ffab40', middle: '#ffee58', ring: '#69f0ae', little: '#b388ff' };
+const EXT = /\.(png|jpe?g|webp|bmp|gif)$/i;
+const DEF_TIP_ROUND = 0.8, DEF_BASE_ROUND = 0.5;
+const BOX_DOC = {
+  "box": "손톱 상자 - 레퍼런스 손톱이 차지하는 자리 · 모양 · 바라보는 각도 (finger_point_editor.html 로 편집)",
+  "box.corners": "꼭짓점 4개 [x, y] (사진 가로·세로 비율 0~1), 둘레 순서: 뿌리쪽1, 뿌리쪽2, 끝쪽2, 끝쪽1",
+  "box.tip / box.base": "tip = 끝쪽 변 가운데, base = 뿌리쪽 변 가운데 (손가락의 tip · base 와 같아요)",
+  "box.w": "상자 가운데 폭 (사진 가로 비율)  ·  box.tip_w / box.base_w = 끝쪽 · 뿌리쪽 변 폭 (다르면 원근으로 기울어진 손톱)",
+  "box.angle": "뿌리 -> 끝 방향 (도, 화면 오른쪽 0, 시계 방향 +)",
+  "box.tip_round / box.base_round": "상자 안 손톱 윤곽의 끝 · 뿌리 쪽 둥글기 (0 = 각진, 1 = 반원)",
+  "box.visible / box.hidden_side": "일부만 보이는 손톱 (엄지 옆모습 등): 상자 = 보이는 부분, visible = 손톱 전체 폭 중 보이는 비율, hidden_side = 손톱이 돌아 들어가 안 보이는 옆변 (1 = 꼭짓점 1·4 쪽, 2 = 꼭짓점 2·3 쪽). 없으면 다 보임"
+};
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d'), wrap = $('wrap');
+
+let dirHandle = null, folderName = '';
+let fingersData = null, fingersHandle = null, posData = null, posHandle = null;
+let imgFiles = {};            // 상대경로 -> File 또는 FileSystemFileHandle
+let dims = {};                // 사진 키 -> [W, H]
+let keys = [], cur = -1, hand = 0, finger = 'index', step = 'tip';   // step: 'tip' | 'base' | null (다 찍음 = 상자 조절)
+let img = null, touched = new Set(), dirty = false, undoStack = [];
+let scale = 1, ox = 0, oy = 0, drag = null, pan = null, space = false, hover = null, shift = false;
+const R = 9;
+
+function status(t, err) { const s = $('status'); s.textContent = t; s.className = err ? 'err' : ''; }
+const r3 = v => Math.round(v * 1000) / 1000;
+const r4 = v => Math.round(v * 10000) / 10000;
+const clamp = v => Math.max(0, Math.min(1, v));
+
+// ---------- 기하 (픽셀 단위) ----------
+const add = (a, b) => [a[0] + b[0], a[1] + b[1]], sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const mul = (a, k) => [a[0] * k, a[1] * k], mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+const len = a => Math.hypot(a[0], a[1]), dot2 = (a, b) => a[0] * b[0] + a[1] * b[1];
+const norm = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l]; };
+function WH(k) { k = k || keys[cur]; return dims[k] || (img && k === keys[cur] ? [img.width, img.height] : null); }
+function toPx(v, k) { const [W, H] = WH(k); return [v[0] * W, v[1] * H]; }
+function toRatio(p, k) { const [W, H] = WH(k); return [r4(clamp(p[0] / W)), r4(clamp(p[1] / H))]; }
+function boxPx(f, k) { return f.box.corners.map(c => toPx(c, k)); }
+function setBoxPx(f, P, k) { f.box.corners = P.map(p => toRatio(p, k)); syncFromBox(f, k); }
+// 상자 -> tip · base · 폭 · 각도 (tip = 끝쪽 변 가운데, base = 뿌리쪽 변 가운데)
+function syncFromBox(f, k) {
+  const P = boxPx(f, k), [W] = WH(k);
+  const b = mid(P[0], P[1]), t = mid(P[3], P[2]);
+  f.tip = toRatio(t, k); f.base = toRatio(b, k);
+  const bw = len(sub(P[0], P[1])), tw = len(sub(P[3], P[2])), mw = len(sub(mid(P[0], P[3]), mid(P[1], P[2])));
+  f.box.w = r4(mw / W); f.box.tip_w = r4(tw / W); f.box.base_w = r4(bw / W);
+  f.box.length = r4(len(sub(t, b)) / W);
+  f.box.angle = Math.round(Math.atan2(t[1] - b[1], t[0] - b[0]) * 1800 / Math.PI) / 10;
+}
+// tip · base · 폭(사진 가로 비율) -> 직사각형 상자
+function makeBox(f, k, w, keepRound) {
+  const [W] = WH(k), t = toPx(f.tip, k), b = toPx(f.base, k);
+  const u = norm(sub(t, b)), p = [-u[1], u[0]], hw = w * W / 2;
+  const old = f.box || {};
+  f.box = { corners: [], tip_round: keepRound && old.tip_round != null ? old.tip_round : DEF_TIP_ROUND, base_round: keepRound && old.base_round != null ? old.base_round : DEF_BASE_ROUND };
+  if (keepRound && old.visible != null && old.visible < 0.999) { f.box.visible = old.visible; f.box.hidden_side = old.hidden_side || 2; }
+  setBoxPx(f, [add(b, mul(p, hw)), sub(b, mul(p, hw)), sub(t, mul(p, hw)), add(t, mul(p, hw))], k);
+}
+function estW(f, k) {
+  const p = posData && posData[k] && posData[k][f.finger];
+  if (p && typeof p.w === 'number' && p.visible && Array.isArray(p.tip) && p.tip[0] === f.tip[0] && p.tip[1] === f.tip[1]) return p.w;
+  const [W] = WH(k);
+  return len(sub(toPx(f.tip, k), toPx(f.base, k))) * 0.85 / W;
+}
+function ensureBoxes(k) {
+  if (!WH(k)) return;
+  fingersData[k].hands.forEach(h => h.fingers.forEach(f => {
+    if (f.visible && f.tip && f.base && !(f.box && Array.isArray(f.box.corners) && f.box.corners.length === 4)) makeBox(f, k, estW(f, k));
+  }));
+}
+// 상자 안 손톱 윤곽 (끝 · 뿌리 둥글기 반영, 원근은 상자 꼭짓점대로)
+// 일부만 보이면: 가려진 쪽으로 넓힌 '손톱 전체' 상자 (보이는 상자 = 전체의 visible 만큼)
+function isPart(f) { return f.box && (f.box.visible ?? 1) < 0.999; }
+function fullPx(f, k) {
+  const P = boxPx(f, k), v = f.box.visible ?? 1;
+  if (v >= 0.999) return P;
+  if ((f.box.hidden_side ?? 2) === 2) return [P[0], add(P[0], mul(sub(P[1], P[0]), 1 / v)), add(P[3], mul(sub(P[2], P[3]), 1 / v)), P[3]];
+  return [add(P[1], mul(sub(P[0], P[1]), 1 / v)), P[1], P[2], add(P[2], mul(sub(P[3], P[2]), 1 / v))];
+}
+function outlinePx(f, k) {
+  const P = fullPx(f, k);
+  const wpx = len(sub(mid(P[0], P[3]), mid(P[1], P[2]))) || 1, lpx = len(sub(mid(P[3], P[2]), mid(P[0], P[1]))) || 1, a = wpx / lpx;
+  const rad = r => { let rs = Math.min(0.5, r * 0.5), rv = rs * a; if (rv > 0.5) { rs *= 0.5 / rv; rv = 0.5; } return [rs, rv]; };
+  const [ts, tv] = rad(f.box.tip_round ?? DEF_TIP_ROUND), [bs, bv] = rad(f.box.base_round ?? DEF_BASE_ROUND);
+  const map = (s, v) => add(mul(add(mul(P[0], 1 - s), mul(P[1], s)), 1 - v), mul(add(mul(P[3], 1 - s), mul(P[2], s)), v));
+  const pts = [], N = 10;
+  const arc = (cs, cvv, rs, rv, a0, a1) => { for (let i = 0; i <= N; i++) { const th = a0 + (a1 - a0) * i / N; pts.push(map(cs + rs * Math.cos(th), cvv + rv * Math.sin(th))); } };
+  arc(bs, bv, bs, bv, Math.PI * 1.5, Math.PI);          // 뿌리쪽1 모서리 (s=0, v=0)
+  arc(ts, 1 - tv, ts, tv, Math.PI, Math.PI / 2);        // 끝쪽1 모서리
+  arc(1 - ts, 1 - tv, ts, tv, Math.PI / 2, 0);          // 끝쪽2
+  arc(1 - bs, bv, bs, bv, 0, -Math.PI / 2);             // 뿌리쪽2
+  return pts;
+}
+
+// ---------- 폴더 읽기 ----------
+if (!window.showDirectoryPicker) { $('bDir').style.display = 'none'; $('lDirFallback').style.display = 'block'; }
+
+$('bDir').onclick = async () => {
+  if (dirty && !confirm('저장하지 않은 변경이 있어요. 다른 폴더를 열까요?')) return;
+  try { dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' }); }
+  catch (e) { return; }
+  folderName = dirHandle.name; imgFiles = {}; fingersHandle = posHandle = null;
+  async function walk(dh, prefix, depth) {
+    for await (const [name, h] of dh.entries()) {
+      if (h.kind === 'directory') { if (depth < 3 && !name.startsWith('_') && !name.startsWith('.')) await walk(h, prefix + name + '/', depth + 1); }
+      else if (!prefix && name === 'hand_fingers.json') fingersHandle = h;
+      else if (!prefix && name === 'nail_positions.json') posHandle = h;
+      else if (EXT.test(name)) imgFiles[prefix + name] = h;
+    }
+  }
+  status('폴더 읽는 중…');
+  await walk(dirHandle, '', 0);
+  if (!fingersHandle) return status(`${folderName} 폴더 안에 hand_fingers.json 이 없어요`, true);
+  const ft = await (await fingersHandle.getFile()).text();
+  const pt = posHandle ? await (await posHandle.getFile()).text() : null;
+  loadData(ft, pt);
+};
+
+$('fDir').onchange = async e => {
+  const files = [...e.target.files]; if (!files.length) return;
+  dirHandle = null; fingersHandle = posHandle = null; imgFiles = {};
+  folderName = files[0].webkitRelativePath.split('/')[0];
+  let ft = null, pt = null;
+  for (const f of files) {
+    const rel = f.webkitRelativePath.split('/').slice(1).join('/');
+    if (rel === 'hand_fingers.json') ft = await f.text();
+    else if (rel === 'nail_positions.json') pt = await f.text();
+    else if (EXT.test(rel) && !rel.startsWith('_')) imgFiles[rel] = f;
+  }
+  e.target.value = '';
+  if (!ft) return status(`${folderName} 폴더 안에 hand_fingers.json 이 없어요`, true);
+  loadData(ft, pt);
+};
+
+function parseJson(t, name) {
+  try { return JSON.parse(t.replace(/^﻿/, '')); }
+  catch (e) { status(`${name} 을 읽지 못했어요 (JSON 문법 오류): ${e.message}`, true); throw e; }
+}
+
+function loadData(ft, pt) {
+  fingersData = parseJson(ft, 'hand_fingers.json');
+  posData = pt ? parseJson(pt, 'nail_positions.json') : null;
+  $('cPos').checked = !!posData; $('cPos').disabled = !posData;
+  keys = Object.keys(fingersData).filter(k => !k.startsWith('_') && fingersData[k] && Array.isArray(fingersData[k].hands));
+  let pre = 0, boxes = 0;
+  for (const k of keys) {
+    fingersData[k].hands.forEach((h, hi) => {
+      for (const name of FINGERS) if (!h.fingers.find(f => f.finger === name)) h.fingers.push({ finger: name, visible: false, x: 0, y: 0 });
+      h.fingers.sort((a, b) => FINGERS.indexOf(a.finger) - FINGERS.indexOf(b.finger));
+      for (const f of h.fingers) {
+        if (f.box) boxes++;
+        const p = hi === 0 && posData && posData[k] && posData[k][f.finger];
+        if (!f.tip && p && p.visible && Array.isArray(p.tip) && Array.isArray(p.base)) { f.tip = p.tip.slice(); f.base = p.base.slice(); pre++; }
+        if (!f.box && f.tip && p && p.box && Array.isArray(p.box.corners)) { f.box = JSON.parse(JSON.stringify(p.box)); boxes++; }
+      }
+    });
+  }
+  touched = new Set(); dirty = false; undoStack = []; cur = -1; dims = {};
+  const miss = keys.filter(k => !findImg(k)).length;
+  status(`${folderName}: 사진 ${keys.length}장` + (pre ? ` · nail_positions.json 에서 tip·base ${pre}개 불러옴` : '') + (boxes ? ` · 상자 ${boxes}개` : '') +
+    (miss ? `\n폴더에서 못 찾은 사진 ${miss}장 (회색)` : '') + (dirHandle ? '' : '\n(읽기 전용 모드 - 저장하면 파일이 다운로드돼요)'));
+  renderImgs();
+  if (keys.length) openImage(0);
+}
+
+function findImg(k) {
+  if (imgFiles[k]) return imgFiles[k];
+  const base = k.split('/').pop(), stem = base.replace(/\.[^.]+$/, '');
+  const hit = Object.keys(imgFiles).find(p => p.split('/').pop() === base) ||
+              Object.keys(imgFiles).find(p => p.split('/').pop().replace(/\.[^.]+$/, '') === stem);
+  return hit ? imgFiles[hit] : null;
+}
+async function loadImage(k) {
+  const src = findImg(k); if (!src) return null;
+  const file = src.getFile ? await src.getFile() : src;
+  return new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = URL.createObjectURL(file); });
+}
+
+async function openImage(i) {
+  if (i < 0 || i >= keys.length) return;
+  cur = i; hand = 0; undoStack = []; img = null;
+  renderHands(); renderImgs();
+  $('empty').style.display = 'none';
+  let im = null;
+  try { im = await loadImage(keys[i]); } catch (e) { im = null; }
+  if (cur !== i) return;
+  if (!im) { $('empty').style.display = 'flex'; $('empty').innerHTML = `폴더에서 이 사진을 찾지 못했어요<br>${keys[i]}`; pickFirstFinger(); renderFingers(); draw(); return; }
+  img = im; dims[keys[i]] = [im.width, im.height];
+  ensureBoxes(keys[i]);
+  pickFirstFinger(); renderFingers(); renderImgs(); fit();
+  const el = $('imgs').querySelector('.sel'); if (el) el.scrollIntoView({ block: 'nearest' });
+}
+
+function curHand() { return cur >= 0 ? fingersData[keys[cur]].hands[hand] : null; }
+function curF() { const h = curHand(); return h ? h.fingers.find(f => f.finger === finger) : null; }
+function nextStep(f) { return !f.visible ? 'tip' : !f.tip ? 'tip' : !f.base ? 'base' : null; }
+function pickFirstFinger() {
+  const h = curHand(); if (!h) return;
+  const f = h.fingers.find(f => f.visible && !(f.tip && f.base)) || h.fingers.find(f => f.visible) || h.fingers[0];
+  finger = f.finger; step = nextStep(f);
+}
+
+// ---------- 목록 ----------
+function doneCount(k) {
+  const h = fingersData[k].hands[0]; if (!h) return [0, 0];
+  const vis = h.fingers.filter(f => f.visible);
+  return [vis.filter(f => f.tip && f.base).length, vis.length];
+}
+function renderImgs() {
+  $('imgs').innerHTML = keys.map((k, i) => {
+    const [d, n] = doneCount(k);
+    return `<div data-i="${i}" class="${i === cur ? 'sel' : ''} ${findImg(k) ? '' : 'noimg'}" title="${k}"><span>${i + 1}. ${k.split('/').pop()}</span><span class="cnt ${d < n ? 'part' : ''}">${d}/${n}</span></div>`;
+  }).join('');
+  $('imgs').querySelectorAll('[data-i]').forEach(d => d.onclick = () => openImage(+d.dataset.i));
+}
+function renderHands() {
+  const hs = cur >= 0 ? fingersData[keys[cur]].hands : [];
+  $('handRow').style.display = hs.length > 1 ? 'block' : 'none';
+  $('sHand').innerHTML = hs.map((h, i) => `<option value="${i}">${i + 1}번 손 · ${h.side === 'left' ? '왼손' : h.side === 'right' ? '오른손' : h.side}${i === 0 ? ' (주된 손)' : ''}</option>`).join('');
+  $('sHand').value = hand;
+}
+$('sHand').onchange = () => { hand = +$('sHand').value; pickFirstFinger(); renderFingers(); draw(); };
+
+function renderFingers() {
+  const h = curHand();
+  if (!h) { $('fingers').innerHTML = ''; return; }
+  $('fingers').innerHTML = h.fingers.map(f => {
+    const st = !f.visible ? '안 보임' : f.tip && f.base ? (f.box ? `상자 폭 ${f.box.w.toFixed(3)} · ${f.box.angle}°` + (isPart(f) ? ` · 일부 ${Math.round(f.box.visible * 100)}%` : '') : '끝·뿌리 있음') : f.tip ? '뿌리를 찍어 주세요' : '아직 안 찍음';
+    return `<div data-f="${f.finger}" class="${f.finger === finger ? 'sel' : ''}"><input type="checkbox" ${f.visible ? 'checked' : ''} data-v="${f.finger}"><span class="nm" style="color:${FCOL[f.finger]}">${FINGERS.indexOf(f.finger) + 1} ${KO[f.finger]}</span><span class="st ${f.visible && f.tip && f.base ? 'ok' : ''}">${st}</span></div>`;
+  }).join('');
+  $('fingers').querySelectorAll('[data-f]').forEach(d => d.onclick = e => { if (e.target.dataset.v) return; selectFinger(d.dataset.f); });
+  $('fingers').querySelectorAll('[data-v]').forEach(c => c.onchange = () => setVisible(c.dataset.v, c.checked));
+  renderBoxPanel(); updateHud();
+}
+function renderBoxPanel() {
+  const f = curF(), b = f && f.box;
+  $('boxPanel').className = b ? '' : 'off';
+  if (!b) { $('boxInfo').textContent = '끝·뿌리를 찍으면 상자가 생겨요'; $('vTip').textContent = $('vBase').textContent = '-'; return; }
+  $('rTip').value = b.tip_round; $('vTip').textContent = (+b.tip_round).toFixed(2);
+  $('rBase').value = b.base_round; $('vBase').textContent = (+b.base_round).toFixed(2);
+  const part = isPart(f);
+  $('cHalf').checked = part; $('halfRow').style.display = part ? 'flex' : 'none'; $('sideRow').style.display = part ? 'flex' : 'none';
+  if (part) { $('rVis').value = b.visible; $('vVis').textContent = Math.round(b.visible * 100) + '%'; }
+  const persp = b.base_w ? b.tip_w / b.base_w : 1;
+  $('boxInfo').innerHTML = `폭 ${b.w.toFixed(3)} · 길이 ${b.length.toFixed(3)} · 각도 ${b.angle}°<br>끝쪽 폭 / 뿌리쪽 폭 = ${persp.toFixed(2)}${Math.abs(persp - 1) > 0.08 ? (persp > 1 ? ' (끝이 넓음)' : ' (끝이 좁음)') : ''}`;
+}
+function selectFinger(name) { finger = name; step = nextStep(curF()); renderFingers(); draw(); }
+
+// ---------- 편집 ----------
+function snapshot() { undoStack.push(JSON.stringify(curHand())); if (undoStack.length > 150) undoStack.shift(); }
+function changed(name) { touched.add(keys[cur] + '|' + hand + '|' + name); dirty = true; }
+function setVisible(name, v) {
+  snapshot();
+  const f = curHand().fingers.find(f => f.finger === name);
+  f.visible = v;
+  if (!v) { delete f.tip; delete f.base; delete f.box; f.x = 0; f.y = 0; }
+  finger = name; step = nextStep(f);
+  changed(name); renderFingers(); renderImgs(); draw();
+}
+function clearFinger() {
+  const f = curF(); if (!f || (!f.tip && !f.base)) return;
+  snapshot(); delete f.tip; delete f.base; delete f.box; step = 'tip'; changed(finger); renderFingers(); renderImgs(); draw();
+}
+function undo() {
+  if (!undoStack.length) return status('되돌릴 게 없어요');
+  fingersData[keys[cur]].hands[hand] = JSON.parse(undoStack.pop()); dirty = true;
+  step = nextStep(curF()); renderFingers(); renderImgs(); draw();
+}
+function placePoint(pt) {
+  const f = curF(); if (!f || !step) return;
+  snapshot();
+  const v = toRatio(pt);
+  f.visible = true;
+  if (step === 'tip') { f.tip = v; if (f.box) delete f.box; if (!f.base) { step = 'base'; changed(finger); renderFingers(); renderImgs(); draw(); return; } }
+  else f.base = v;
+  // 끝·뿌리가 다 있으면 새 상자 (둥글기는 그대로)
+  const keepW = f.box ? f.box.w : null;
+  makeBox(f, keys[cur], keepW || estW(f, keys[cur]), true);
+  changed(finger);
+  if (step === 'base') {                           // 다음 보이는(아직 안 찍은) 손가락으로
+    const h = curHand(), i = FINGERS.indexOf(finger);
+    const nx = h.fingers.slice(i + 1).find(g => g.visible && !(g.tip && g.base));
+    if (nx) { finger = nx.finger; step = 'tip'; }
+    else { step = null; const [d, n] = doneCount(keys[cur]); if (d === n) status(`이 사진 다 찍었어요 (${d}/${n}) · 상자를 조절하거나 PgDn 으로 다음 사진`); }
+  } else step = null;
+  renderFingers(); renderImgs(); draw();
+}
+// 상자 변형 (고른 손가락)
+function boxOp(fn) {
+  const f = curF(); if (!f || !f.box) return;
+  snapshot(); setBoxPx(f, fn(boxPx(f, keys[cur])), keys[cur]); changed(finger); renderFingers(); draw();
+}
+function axes(P) { const b = mid(P[0], P[1]), t = mid(P[3], P[2]), c = mid(b, t), u = norm(sub(t, b)); return { b, t, c, u, p: [-u[1], u[0]] }; }
+function scaleW(k) { boxOp(P => { const { u, c } = axes(P); return P.map(q => { const d = sub(q, c), a = dot2(d, u); return add(c, add(mul(u, a), mul(sub(d, mul(u, a)), k))); }); }); }
+function scaleL(k) { boxOp(P => { const { u, c } = axes(P); return P.map(q => { const d = sub(q, c), a = dot2(d, u); return add(c, add(mul(u, a * k), sub(d, mul(u, a)))); }); }); }
+function rotateBox(deg) { boxOp(P => { const { c } = axes(P), r = deg * Math.PI / 180, cs = Math.cos(r), sn = Math.sin(r); return P.map(q => { const d = sub(q, c); return add(c, [d[0] * cs - d[1] * sn, d[0] * sn + d[1] * cs]); }); }); }
+function moveBox(dx, dy) { boxOp(P => P.map(q => add(q, [dx, dy]))); }
+function rectBox() { const f = curF(); if (!f || !f.box) return; snapshot(); makeBox(f, keys[cur], f.box.w, true); changed(finger); renderFingers(); draw(); }
+function setRound(which, v) {
+  const f = curF(); if (!f || !f.box) return;
+  f.box[which] = Math.round(v * 100) / 100; changed(finger); renderBoxPanel(); draw();
+}
+$('rTip').onpointerdown = $('rBase').onpointerdown = () => snapshot();
+$('rTip').oninput = () => setRound('tip_round', +$('rTip').value);
+$('rBase').oninput = () => setRound('base_round', +$('rBase').value);
+$('cHalf').onchange = () => {
+  const f = curF(); if (!f || !f.box) return;
+  snapshot();
+  if ($('cHalf').checked) { f.box.visible = 0.5; f.box.hidden_side = f.box.hidden_side || 2; }
+  else { delete f.box.visible; delete f.box.hidden_side; }
+  changed(finger); renderFingers(); draw();
+};
+$('rVis').onpointerdown = () => snapshot();
+$('rVis').oninput = () => { const f = curF(); if (!isPart(f)) return; f.box.visible = Math.round(+$('rVis').value * 100) / 100; changed(finger); renderBoxPanel(); draw(); };
+function flipSide() { const f = curF(); if (!isPart(f)) return; snapshot(); f.box.hidden_side = f.box.hidden_side === 1 ? 2 : 1; changed(finger); renderFingers(); draw(); }
+$('bSide').onclick = flipSide;
+$('bWm').onclick = () => scaleW(0.95); $('bWp').onclick = () => scaleW(1.05);
+$('bLm').onclick = () => scaleL(0.95); $('bLp').onclick = () => scaleL(1.05);
+$('bRl').onclick = () => rotateBox(-3); $('bRr').onclick = () => rotateBox(3);
+$('bRect').onclick = rectBox;
+$('bCopyShape').onclick = () => {
+  const f = curF(); if (!f || !f.box) return;
+  snapshot();
+  curHand().fingers.forEach(g => { if (g.box && g !== f) { g.box.tip_round = f.box.tip_round; g.box.base_round = f.box.base_round; changed(g.finger); } });
+  status(`둥글기 (끝 ${f.box.tip_round} · 뿌리 ${f.box.base_round}) 를 이 사진의 다른 손톱에도 넣었어요`); draw();
+};
+
+// ---------- 저장 ----------
+function finalizeFinger(k, hi, f) {
+  if (f.box && WH(k)) syncFromBox(f, k);
+  if (f.box) { f.box.tip = f.tip; f.box.base = f.base; }
+  if (f.tip && f.base && $('cXY').checked && touched.has(k + '|' + hi + '|' + f.finger)) {
+    if (f.box && WH(k)) { const P = boxPx(f, k), c = mul(add(add(P[0], P[1]), add(P[2], P[3])), 0.25), r = toRatio(c, k); f.x = r3(r[0]); f.y = r3(r[1]); }
+    else { f.x = r3((f.tip[0] + f.base[0]) / 2); f.y = r3((f.tip[1] + f.base[1]) / 2); }
+  }
+}
+function orderedFinger(f) {                        // 키 순서: finger, visible, x, y, tip, base, box
+  const o = {}; for (const n of ['finger', 'visible', 'x', 'y', 'tip', 'base', 'box']) if (n in f) o[n] = f[n];
+  for (const n in f) if (!(n in o)) o[n] = f[n];
+  if (o.box) { const b = {}; for (const n of ['corners', 'tip', 'base', 'w', 'tip_w', 'base_w', 'length', 'angle', 'tip_round', 'base_round', 'visible', 'hidden_side']) if (n in o.box) b[n] = o.box[n]; o.box = b; }
+  return o;
+}
+async function buildOutputs() {
+  for (const k of keys) {                          // 상자 꼭짓점 -> tip · base 를 다시 맞추려면 사진 크기가 필요해요
+    const needs = fingersData[k].hands.some(h => h.fingers.some(f => f.box || (f.tip && f.base)));
+    if (needs && !WH(k)) { try { const im = await loadImage(k); if (im) dims[k] = [im.width, im.height]; } catch (e) {} }
+    if (WH(k)) ensureBoxes(k);
+  }
+  const out = {};
+  out._box_설명 = BOX_DOC;
+  for (const k of Object.keys(fingersData)) {
+    if (k === '_box_설명') continue;
+    if (!keys.includes(k)) { out[k] = fingersData[k]; continue; }
+    fingersData[k].hands.forEach((h, hi) => { h.fingers = h.fingers.map(f => { finalizeFinger(k, hi, f); return orderedFinger(f); }); });
+    out[k] = fingersData[k];
+  }
+  fingersData = out;
+  let pos = null;
+  if (posData && $('cPos').checked) {
+    pos = posData;
+    if (pos._설명 && !pos._설명.box) pos._설명.box = '손톱 상자 (꼭짓점 4개 · 둥글기 · 각도) - 자세한 뜻은 hand_fingers.json 의 _box_설명';
+    for (const k of keys) {
+      const h = fingersData[k].hands[0]; if (!h) continue;
+      let any = false;
+      for (const f of h.fingers) {
+        const t = touched.has(k + '|0|' + f.finger);
+        if (!t && !f.box) continue;
+        pos[k] = pos[k] || {};
+        if (!f.visible) { if (t) pos[k][f.finger] = { visible: false }; any = true; continue; }
+        if (!(f.tip && f.base)) continue;
+        const old = pos[k][f.finger] || {};
+        const w = f.box ? f.box.w : (typeof old.w === 'number' ? old.w : r3(len(sub(f.tip, f.base)) * 0.85));
+        pos[k][f.finger] = t || !old.tip
+          ? { visible: true, tip: f.tip.slice(), base: f.base.slice(), w: r3(w), ...(f.box ? { box: f.box } : {}) }
+          : { ...old, ...(f.box ? { box: f.box } : {}) };
+        any = true;
+      }
+      if (!any || !pos[k]) continue;
+      const ordered = {};
+      for (const n of FINGERS) if (pos[k][n]) ordered[n] = pos[k][n];
+      for (const n in pos[k]) if (!(n in ordered)) ordered[n] = pos[k][n];
+      pos[k] = ordered;
+    }
+  }
+  const tidy = s => s.replace(/\[\s+(-?[\d.]+),\s+(-?[\d.]+)\s+\]/g, '[$1, $2]');   // [x, y] 는 한 줄로
+  return { fingersText: tidy(JSON.stringify(fingersData, null, 1)), posText: pos ? tidy(JSON.stringify(pos, null, 1)) : null };
+}
+async function writeHandle(h, text) { const w = await h.createWritable(); await w.write(text); await w.close(); }
+function download(text, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+async function save() {
+  if (!fingersData) return status('폴더를 먼저 열어 주세요', true);
+  const half = [];
+  for (const k of keys) fingersData[k].hands.forEach(h => h.fingers.forEach(f => { if (f.visible && f.tip && !f.base) half.push(`${k.split('/').pop()} ${KO[f.finger]}`); }));
+  status('저장 준비 중…');
+  const { fingersText, posText } = await buildOutputs();
+  try {
+    if (dirHandle && fingersHandle) {
+      if ((await fingersHandle.queryPermission({ mode: 'readwrite' })) !== 'granted') await fingersHandle.requestPermission({ mode: 'readwrite' });
+      await writeHandle(fingersHandle, fingersText);
+      if (posText && posHandle) await writeHandle(posHandle, posText);
+      status(`${folderName}/hand_fingers.json` + (posText ? ' · nail_positions.json' : '') + ' 에 저장했어요' + (half.length ? `\n뿌리가 빠진 손가락: ${half.join(', ')}` : ''));
+    } else {
+      download(fingersText, 'hand_fingers.json');
+      if (posText) setTimeout(() => download(posText, 'nail_positions.json'), 400);
+      status(`다운로드했어요. ${folderName} 폴더의 파일을 바꿔 넣어 주세요` + (half.length ? `\n뿌리가 빠진 손가락: ${half.join(', ')}` : ''));
+    }
+    dirty = false;
+  } catch (e) { status('저장 실패: ' + e.message, true); }
+  renderFingers(); draw();
+}
+$('bSave').onclick = save;
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------- 그리기 ----------
+function toImg(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left - ox) / scale, (e.clientY - r.top - oy) / scale]; }
+function pxToScr(p) { return [p[0] * scale + ox, p[1] * scale + oy]; }
+function toScr(v) { return pxToScr(toPx(v)); }
+function resize() { cv.width = wrap.clientWidth; cv.height = wrap.clientHeight; draw(); }
+function fit() {
+  if (!img) return draw();
+  scale = Math.min(cv.width / img.width, cv.height / img.height) * 0.95;
+  ox = (cv.width - img.width * scale) / 2; oy = (cv.height - img.height * scale) / 2; draw();
+}
+function updateHud() {
+  const hud = $('hud'), f = curF();
+  if (!img || !f) { hud.style.display = 'none'; return; }
+  hud.style.display = 'block';
+  hud.innerHTML = `${cur + 1}/${keys.length} · <b style="color:${FCOL[finger]}">${KO[finger]}</b> ` +
+    (step === 'tip' ? '· 지금 찍을 곳: <b>손톱 끝 (tip)</b>' : step === 'base' ? '· 지금 찍을 곳: <b>손톱 뿌리 (base)</b>' : '· 상자 조절 중 (T / B 로 다시 찍기)');
+}
+function dot(x, y, r, fill, label, big) {
+  ctx.beginPath(); ctx.arc(x, y, big ? r + 2 : r, 0, Math.PI * 2);
+  ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke();
+  if (label) { ctx.font = 'bold 12px Malgun Gothic, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.strokeText(label, x + 9, y - 8); ctx.fillStyle = '#fff'; ctx.fillText(label, x + 9, y - 8); }
+}
+function square(x, y, s, fill, big) { s = big ? s + 2 : s; ctx.fillStyle = fill; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.strokeRect(x - s, y - s, 2 * s, 2 * s); }
+function diamond(x, y, s, fill, big) { s = big ? s + 2 : s; ctx.beginPath(); ctx.moveTo(x, y - s); ctx.lineTo(x + s, y); ctx.lineTo(x, y + s); ctx.lineTo(x - s, y); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.stroke(); }
+function poly(pts, close) { ctx.beginPath(); pts.forEach((p, i) => { const [x, y] = pxToScr(p); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); if (close) ctx.closePath(); }
+// 고른 손가락의 조절 손잡이 위치 (화면 px)
+function handles(f) {
+  const P = boxPx(f, keys[cur]).map(pxToScr), b = mid(P[0], P[1]), t = mid(P[3], P[2]);
+  const u = norm(sub(t, b));
+  return { P, b, t, s1: mid(P[0], P[3]), s2: mid(P[1], P[2]), rot: add(t, mul(u, 28)) };
+}
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#1e1f24'; ctx.fillRect(0, 0, cv.width, cv.height);
+  updateHud();
+  if (!img || cur < 0) return;
+  ctx.imageSmoothingEnabled = scale < 2;
+  ctx.drawImage(img, ox, oy, img.width * scale, img.height * scale);
+  const hv = (kind, i) => hover && hover.kind === kind && (i === undefined || hover.i === i) && hover.f === finger;
+  fingersData[keys[cur]].hands.forEach((h, hi) => h.fingers.forEach(f => {
+    const active = hi === hand, sel = active && f.finger === finger;
+    ctx.globalAlpha = active ? 1 : 0.35;
+    if (f.visible && !f.tip && f.x + f.y > 0) {                 // 예전 x, y 위치
+      const [x, y] = toScr([f.x, f.y]);
+      ctx.strokeStyle = sel ? FCOL[f.finger] : '#bbb'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x + 7, y); ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7); ctx.stroke();
+      if (sel) { ctx.font = '12px Malgun Gothic'; ctx.fillStyle = '#fff'; ctx.fillText(KO[f.finger] + ' (예전 위치)', x + 9, y + 4); }
+    }
+    if (f.box) {
+      const P = boxPx(f, keys[cur]);
+      const ol = outlinePx(f, keys[cur]), part = isPart(f);
+      if (part) {                                              // 가려진 부분까지 그린 손톱 전체 (점선) + 보이는 상자 안만 채우기
+        poly(ol, true); ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+        ctx.save(); poly(P, true); ctx.clip();
+      }
+      poly(ol, true);
+      ctx.fillStyle = sel ? 'rgba(255,64,129,0.25)' : 'rgba(255,255,255,0.12)'; ctx.fill();
+      ctx.strokeStyle = FCOL[f.finger]; ctx.lineWidth = sel ? 2 : 1.3; ctx.stroke();
+      if (part) {
+        ctx.restore();
+        poly((f.box.hidden_side ?? 2) === 2 ? [P[1], P[2]] : [P[0], P[3]], false);
+        ctx.strokeStyle = '#ff5252'; ctx.lineWidth = sel ? 3 : 2; ctx.stroke();
+      }
+      poly(P, true); ctx.setLineDash([5, 4]); ctx.strokeStyle = sel ? '#fff' : 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+      if (!sel) { const c = pxToScr(mul(add(add(P[0], P[1]), add(P[2], P[3])), 0.25)); ctx.font = 'bold 12px Malgun Gothic'; ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.strokeText(KO[f.finger], c[0] - 12, c[1] + 4); ctx.fillStyle = '#fff'; ctx.fillText(KO[f.finger], c[0] - 12, c[1] + 4); }
+    } else if (f.tip && f.base) {
+      const [tx, ty] = toScr(f.tip), [bx, by] = toScr(f.base);
+      ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.strokeStyle = FCOL[f.finger]; ctx.lineWidth = 2; ctx.stroke();
+    }
+    if (sel && f.box) {
+      const H = handles(f);
+      ctx.beginPath(); ctx.moveTo(...H.t); ctx.lineTo(...H.rot); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
+      dot(H.rot[0], H.rot[1], 6, '#ffffff', '', hv('rot'));
+      H.P.forEach((p, i) => square(p[0], p[1], 4.5, '#ffeb3b', hv('corner', i)));
+      diamond(H.s1[0], H.s1[1], 6, '#00e5ff', hv('side', 0)); diamond(H.s2[0], H.s2[1], 6, '#00e5ff', hv('side', 1));
+      dot(H.b[0], H.b[1], 6, '#40c4ff', KO[f.finger] + ' 뿌리', hv('base'));
+      dot(H.t[0], H.t[1], 6, '#ff4081', KO[f.finger] + ' 끝', hv('tip'));
+    } else {
+      if (f.base) { const [x, y] = toScr(f.base); dot(x, y, sel ? 5 : 3.5, '#40c4ff', sel ? KO[f.finger] + ' 뿌리' : ''); }
+      if (f.tip) { const [x, y] = toScr(f.tip); dot(x, y, sel ? 5 : 3.5, '#ff4081', sel ? KO[f.finger] + ' 끝' : ''); }
+    }
+  }));
+  ctx.globalAlpha = 1;
+}
+function inside(pt, pts) {
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+function hitTest(e) {
+  if (!img || cur < 0) return null;
+  const r = cv.getBoundingClientRect(), m = [e.clientX - r.left, e.clientY - r.top], near = p => len(sub(p, m)) <= R;
+  const f = curF();
+  if (f && f.box) {
+    const H = handles(f);
+    for (let i = 0; i < 4; i++) if (near(H.P[i])) return { kind: 'corner', i, f: finger };
+    if (near(H.t)) return { kind: 'tip', f: finger };
+    if (near(H.b)) return { kind: 'base', f: finger };
+    if (near(H.s1)) return { kind: 'side', i: 0, f: finger };
+    if (near(H.s2)) return { kind: 'side', i: 1, f: finger };
+    if (near(H.rot)) return { kind: 'rot', f: finger };
+  } else if (f) {
+    if (f.tip && near(toScr(f.tip))) return { kind: 'pt', k: 'tip', f: finger };
+    if (f.base && near(toScr(f.base))) return { kind: 'pt', k: 'base', f: finger };
+  }
+  const pi = toImg(e), h = curHand();
+  if (f && f.box && inside(pi, boxPx(f, keys[cur]))) return { kind: 'move', f: finger };
+  const other = h.fingers.find(g => g !== f && g.box && inside(pi, boxPx(g, keys[cur])));
+  if (other) return { kind: 'select', f: other.finger };
+  return null;
+}
+
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('mousedown', e => {
+  if (!img) return;
+  if (e.button === 2 || e.button === 1 || space) { pan = [e.clientX - ox, e.clientY - oy]; return; }
+  const ht = hitTest(e), pi = toImg(e);
+  // 찍는 중이면 빈 곳·상자 안 클릭은 점 찍기
+  if (step && (!ht || ht.kind === 'move' || ht.kind === 'select')) {
+    if (pi[0] < 0 || pi[1] < 0 || pi[0] > img.width || pi[1] > img.height) return;
+    return placePoint(pi);
+  }
+  if (!ht) return;
+  if (ht.kind === 'select') { selectFinger(ht.f); return; }
+  snapshot();
+  const f = curF();
+  drag = { ...ht, start: pi, P0: f.box ? boxPx(f, keys[cur]) : null };
+  if (ht.kind === 'rot') { const c = axes(drag.P0).c; drag.a0 = Math.atan2(pi[1] - c[1], pi[0] - c[0]); }
+});
+window.addEventListener('mousemove', e => {
+  shift = e.shiftKey;
+  if (pan) { ox = e.clientX - pan[0]; oy = e.clientY - pan[1]; draw(); return; }
+  if (drag) {
+    const f = curF(), pi = toImg(e), d = sub(pi, drag.start), P = drag.P0 && drag.P0.map(q => q.slice());
+    if (drag.kind === 'pt') { f[drag.k] = toRatio(pi); }
+    else if (drag.kind === 'corner') { P[drag.i] = add(P[drag.i], d); }
+    else if (drag.kind === 'tip') { P[2] = add(P[2], d); P[3] = add(P[3], d); }
+    else if (drag.kind === 'base') { P[0] = add(P[0], d); P[1] = add(P[1], d); }
+    else if (drag.kind === 'move') { for (let i = 0; i < 4; i++) P[i] = add(P[i], d); }
+    else if (drag.kind === 'side') {
+      const { p } = axes(drag.P0), sgn = drag.i === 0 ? 1 : -1, amt = dot2(d, p) * sgn;    // 옆변 0 = 꼭짓점 0·3, 옆변 1 = 1·2
+      const mv = mul(p, amt * sgn);
+      const [a, b] = drag.i === 0 ? [0, 3] : [1, 2], [c2, d2] = drag.i === 0 ? [1, 2] : [0, 3];
+      P[a] = add(P[a], mv); P[b] = add(P[b], mv);
+      if (!e.shiftKey) { P[c2] = sub(P[c2], mv); P[d2] = sub(P[d2], mv); }
+    }
+    else if (drag.kind === 'rot') {
+      const c = axes(drag.P0).c, r = Math.atan2(pi[1] - c[1], pi[0] - c[0]) - drag.a0, cs = Math.cos(r), sn = Math.sin(r);
+      for (let i = 0; i < 4; i++) { const q = sub(drag.P0[i], c); P[i] = add(c, [q[0] * cs - q[1] * sn, q[0] * sn + q[1] * cs]); }
+    }
+    if (P) setBoxPx(f, P, keys[cur]);
+    changed(finger); draw(); renderBoxPanel(); return;
+  }
+  if (img && e.target === cv) {
+    const h = hitTest(e);
+    if (JSON.stringify(h) !== JSON.stringify(hover)) { hover = h; draw(); }
+    const k = h && h.kind;
+    cv.style.cursor = space ? 'grab' : step && (!k || k === 'move' || k === 'select') ? 'crosshair' :
+      k === 'move' ? 'move' : k === 'select' ? 'pointer' : k === 'rot' ? 'alias' : k ? 'grab' : 'default';
+  }
+});
+window.addEventListener('mouseup', () => {
+  if (drag) {
+    const f = curF();
+    if (drag.kind === 'pt' && f.tip && f.base && !f.box) { makeBox(f, keys[cur], estW(f, keys[cur]), true); }
+    drag = null; renderFingers(); renderImgs(); draw();
+  }
+  pan = null;
+});
+cv.addEventListener('wheel', e => {
+  if (!img) return; e.preventDefault();
+  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const f = Math.exp(-e.deltaY * 0.0015), ns = Math.min(40, Math.max(0.05, scale * f));
+  ox = mx - (mx - ox) * ns / scale; oy = my - (my - oy) * ns / scale; scale = ns; draw();
+}, { passive: false });
+
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'range')) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+  if (cur < 0) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  if (e.code === 'Space') { space = true; e.preventDefault(); return; }
+  if (e.key >= '1' && e.key <= '5') { selectFinger(FINGERS[+e.key - 1]); return; }
+  const k = e.key;
+  if (k === 't' || k === 'T') { step = 'tip'; updateHud(); draw(); }
+  else if (k === 'b' || k === 'B') { if (curF().tip) { step = 'base'; updateHud(); draw(); } }
+  else if (k === 'Escape') { step = nextStep(curF()); updateHud(); draw(); }
+  else if (k === 'h' || k === 'H') { const f = curF(); setVisible(finger, !f.visible); }
+  else if (k === 'f' || k === 'F') fit();
+  else if (k === 'r' || k === 'R') rectBox();
+  else if (k === 'v' || k === 'V') flipSide();
+  else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); clearFinger(); }
+  else if (k === ']') scaleW(1.03); else if (k === '[') scaleW(1 / 1.03);
+  else if (k === '}') scaleL(1.03); else if (k === '{') scaleL(1 / 1.03);
+  else if (k === '.' || k === '>') rotateBox(e.shiftKey ? 0.5 : 2); else if (k === ',' || k === '<') rotateBox(e.shiftKey ? -0.5 : -2);
+  else if (k.startsWith('Arrow') && !e.altKey) {
+    e.preventDefault(); const s = e.shiftKey ? 10 : 1;
+    moveBox(k === 'ArrowLeft' ? -s : k === 'ArrowRight' ? s : 0, k === 'ArrowUp' ? -s : k === 'ArrowDown' ? s : 0);
+  }
+  else if (k === 'PageDown' || (k === 'ArrowRight' && e.altKey)) { e.preventDefault(); openImage(cur + 1); }
+  else if (k === 'PageUp' || (k === 'ArrowLeft' && e.altKey)) { e.preventDefault(); openImage(cur - 1); }
+});
+window.addEventListener('keyup', e => { if (e.code === 'Space') space = false; });
+$('bPrev').onclick = () => openImage(cur - 1);
+$('bNext').onclick = () => openImage(cur + 1);
+$('bClrF').onclick = clearFinger;
+$('bUndo').onclick = undo;
+window.addEventListener('resize', resize); resize();
+</script>
+</body>
+</html>
