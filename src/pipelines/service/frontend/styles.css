@@ -356,6 +356,7 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 }
 .photo-help-examples h3 { grid-column: 1 / -1; margin: 0; font-size: .875rem; }
 .photo-help-examples .photo-help-correct { grid-column: 1 / -1; width: min(100%, 144px); margin-bottom: 8px; }
+.photo-help-correct img { transform: scaleY(-1); }
 .photo-help-examples figure { margin: 0; text-align: center; }
 .photo-help-examples img {
   display: block;
