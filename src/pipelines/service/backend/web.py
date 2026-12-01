@@ -455,9 +455,20 @@ class WebHandler(SimpleHTTPRequestHandler):
         results = self.edit_items(session_id, targets, version, active_ids)
         if any("image" in item for item in results):
             replacements = {item["image_id"]: item["image"] for item in results if "image" in item}
+            current.setdefault("initial_results", current["results"])
+            slots = {image["image_id"]: index for index, image in enumerate(current["results"])}
+            current.setdefault("edit_turns", []).append({
+                "common_prompt": common_prompt,
+                "items": [
+                    {"index": slots[image_id], "prompt": prompt, "image": replacements.get(image_id)}
+                    for image_id, _, prompt in targets
+                    if image_id in slots
+                ],
+            })
             current["results"] = [replacements.get(image["image_id"], image) for image in current["results"]]
             self.store.result(session_id, json.loads(session["fields"]), current, version)
-        return {"session_id": session_id, "result_id": current["result_id"], "results": results}
+        return {"session_id": session_id, "result_id": current["result_id"], "results": results,
+                "initial_results": current.get("initial_results"), "edit_turns": current.get("edit_turns", [])}
 
     # 이미지 ID와 프롬프트를 별도 값으로 유지합니다.
     def edit_target(self, item, common_prompt):
