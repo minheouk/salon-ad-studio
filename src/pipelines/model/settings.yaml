@@ -1,0 +1,93 @@
+# ==============================================================================
+#  네일샷 AI 설정 파일
+#  - 여기 값을 고치고 저장한 뒤 서버를 다시 시작하면 적용돼요.
+#  - API 키는 여기 넣지 마세요. 키는 .env 파일에만 (OPENAI_API_KEY=sk-...)
+#  - 적용 순서: 실행 옵션(--model, --effort 등)  >  이 파일  >  .env  >  기본값
+#  - 따옴표는 없어도 돼요. '#' 뒤는 설명(무시됨)이에요. 들여쓰기(빈칸 2개)는 지켜 주세요.
+# ==============================================================================
+
+openai:
+  # 쓸 이미지 모델
+  #   gpt-image-1-mini        가장 저렴 (품질 낮음)
+  #   gpt-image-1.5           디자인을 충실히 따라가요
+  #   gpt-image-2             최신, 출력이 조금 더 저렴 (지금 쓰는 모델)
+  #   gpt-image-2.6-sunburst  / gpt-image-2.6-flare   아래 complexity 지원
+  model: gpt-image-2
+
+  # 구상 강도 = "Reasoning effort" 역할. 그리기 전에 얼마나 계획할지. 추가 요금 없음.
+  #   low | medium | high      비워 두면("") 모델 기본값
+  #   지원하지 않는 모델이면 서버가 자동으로 빼고 보내요.
+  complexity: ""
+
+  # 입력 사진을 얼마나 그대로 따를지
+  #   auto  gpt-image-1.5 에서만 high 로 보내요 (추천)
+  #   high | low   직접 지정 (지원 안 하는 모델이면 자동으로 빠져요)
+  #   off   보내지 않음
+  input_fidelity: high
+
+# 웹 화면 버튼별 품질 (비용에 가장 큰 영향)
+#   low | medium | high   (gpt-image-2.5 계열은 xhigh | max 도 가능)
+quality:
+  fast: low        # '빠르게' 버튼
+  normal: medium   # '기본' 버튼
+  high: high       # '고화질' 버튼
+
+request:
+  design_max_size: 1024   # 올린 사진을 이 크기(px) 안으로 줄여 써요. 작을수록 입력 토큰↓
+  concurrency: 2          # 동시에 OpenAI 로 보내는 요청 수
+  timeout_sec: 240        # OpenAI 응답을 기다리는 최대 시간(초)
+  partial_images: 2       # 그리는 중간 그림을 몇 번 미리 보여 줄지 (0~3). 0 이면 완성될 때까지 대기 화면
+  canvas_long_side: 1024  # gpt-image-2 / 2.5 계열만: 그릴 그림의 긴 변(px). 작을수록 빠르고 저렴 (768~1536)
+                          #   다른 모델은 1024x1024 / 1024x1536 / 1536x1024 중에서 자동 선택
+  api_output_format: webp # OpenAI 가 돌려주는 그림 형식 webp | jpeg | png. webp 가 가장 작아서 빨라요
+
+server:
+  port: 8000          # 웹 주소 http://localhost:8000 (이 PC 에서만 열려요. 다른 기기는 SSH 포트 포워딩으로)
+                      #   팀 VM 에서는 8000 은 시연용이에요. 여기를 고치지 말고 --port 800N (내 포트)으로 실행하세요
+  hide_cost: false    # true 면 웹 화면에서 비용 숨김 (서버 창/logs/nailshot_usage_log.csv 기록은 그대로)
+  result_format: jpeg # 웹 화면으로 보내는 결과 형식 jpeg(빠름, 고품질 95) | png(무손실, 파일 큼)
+  api_docs: true      # true 면 http://localhost:8000/docs 에서 API 명세(입력/출력 형식)를 보고 바로 시험해 볼 수 있어요
+
+design_analysis:
+  # 올린 사진에서 네일 디자인을 먼저 인식하고, 어울리는 장면 사진(nailhand)과 음료 색 · 배경을 골라요.
+  #   같은 사진으로 다시 만들면 인식 결과를 재사용해서 인식 비용은 다시 안 들어요.
+  # 인식 모델 (사진을 볼 수 있는 모델). 가격은 prices.json 의 text_models
+  model: gpt-6-luna
+  # Reasoning effort: none | minimal | low | medium | high | xhigh | max     비워 두면("") 모델 기본값
+  #   높을수록 꼼꼼하지만 추론 토큰이 늘어 비용/시간이 늘어요. 지원 안 하면 자동으로 빼고 보내요.
+  reasoning_effort: medium
+
+banner:
+  # 흐름 (팁 세트 사진 1장 -> 세트마다 결과 1장)
+  #   ① luna 가 팁 세트를 인식 + 분위기 폴더(빨강 -> 레드와인 ...)와 그 안의 장면 사진 1장을 골라요
+  #   ② 프로그램이 팁 세트를 팁 하나씩 엄지 · 검지 · 중지 · 약지 · 새끼로 나눠요
+  #   ③ 동그란 사진: 참조용 손(data 의 nailshot/reference/)의 손톱 자리에 나눈 팁을 얹고, Image-2 가 [나눈 팁] + [올린 원본 사진] 을
+  #      참고해 자연스럽게 그려요   -> 참고 비율 = guide_original_ratio · 자연스럽게 = guide_natural_level
+  #   ④ 장면: nailhand 장면 사진의 손톱을 Image-2 가 [③ 동그란 사진] + [올린 원본 사진] 을 참고해 그려요
+  #      (손톱 방향 안내 = nailhand JSON). 배경 · 음료도 같은 호출에서 바꿔요
+  #                                     -> 참고 비율 = original_ratio · 자연스럽게 = natural_level
+  #   ⑤ ③의 사진을 결과 아래 빈 곳에 동그랗게 넣어요
+  max_designs: 1             # 한 번에 올릴 수 있는 사진 수 (1~5)
+  original_ratio: 20         # ④ 장면에만: [올린 원본 사진] 을 따르는 비율 (0~100). 나머지는 [③ 동그란 사진]
+                             #   100 = 원본 사진만 · 50 = 반반 · 0 = 동그란 사진만
+  natural_level: 10          # ④ 장면에 네일을 얼마나 자연스럽게 입힐지 (0~100)
+                             #   0~33 = 디자인을 정확히 복사 · 34~66 = 균형 · 67~100 = 자연스러움 최우선
+  guide_original_ratio: 80   # ③ 동그란 사진에만: [올린 원본 사진] 을 따르는 비율 (0~100). 나머지는 [나눈 팁]
+  guide_natural_level: 30    # ③ 동그란 사진에 네일을 얼마나 자연스럽게 입힐지 (0~100, 구간은 natural_level 과 같아요)
+  guide_left: ""             # "" = hand_info/reference/hand_side.json 에서 left 인 사진을 자동으로
+  guide_right: ""            # "" = hand_info/reference/hand_side.json 에서 right 인 사진을 자동으로
+  guide_quality: medium      # 동그란 사진 품질: low = 빠르게(저렴), medium = 기본
+
+debug:
+  save_images: true   # 레포의 outputs/nailshot/ 에 보낸 사진/결과/프롬프트를 저장 (결과가 이상할 때 원인 확인용)
+
+sheet:
+  # 팁 모음 사진: 사진 1장에 네일 팁 세트(보통 5개씩)가 여러 줄 있을 때 (화면의 '세트 나누기')
+  #   인식 모델이 세트마다 팁 위치를 찾고 -> 세트마다 그 줄만 또렷하게 잘라 -> 세트 하나 = 결과 1장
+  #   손가락 순서: 한 줄의 팁을 왼쪽부터 1~5번 = 엄지, 검지, 중지, 약지, 새끼 (왼손도 뒤집지 않아요)
+  #   레퍼런스(nailhand) 손 정보는 서버가 읽기만 해요 (직접 고치고 서버 다시 켜기):
+  #     hand_info/nailhand/hand_fingers.json(손가락별 손톱 위치) · hand_side.json(왼손/오른손) · thumb_visible.json(엄지 보임)
+  #     · nail_positions.json(손톱 끝 · 뿌리 · 폭)
+  max_sets: 12             # 한 번에 만드는 최대 장수 (1~30). 넘는 세트는 빼요 (비용 보호)
+  reasoning_effort: medium # 세트 찾기 Reasoning effort. 위치를 정확히 찾아야 해서 medium 추천
+  skip_incomplete: true    # 사진 가장자리에서 잘린 세트는 빼요
