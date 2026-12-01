@@ -10,8 +10,10 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from src.pipelines.serving.mock import generation, signed_url
-from src.pipelines.serving.mock.server import MockHandler
+from src.pipelines.serving.common import generation as common_generation
+from src.pipelines.serving.common import signed_url
+from src.pipelines.serving.common.http_api import ApiHandler
+from src.pipelines.serving.mock import generation
 from tests.serving.test_mock_validation import make_jpeg, make_png
 
 STORE_FIELDS = {
@@ -25,7 +27,7 @@ PROMPT = "겨울 분위기의 12월 이달의 아트를 만들어 주세요."
 
 @pytest.fixture(scope="module")
 def server_url():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), MockHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ApiHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()
@@ -36,7 +38,7 @@ def server_url():
 def api(server_url, monkeypatch):
     """테스트마다 빈 결과 저장소를 쓰고, 목업 대기 시간은 0초로 줄인다."""
     monkeypatch.setattr(generation, "MOCK_DELAY_SECONDS", 0)
-    MockHandler.generator = generation.Generator()
+    ApiHandler.generator = generation.MockGenerator()
     return server_url
 
 
@@ -227,14 +229,14 @@ def test_edit_timeout_message_shows_the_edit_limit(api):
 @pytest.mark.parametrize(
     ("kind", "send"),
     [
-        (generation.IMAGES, generate),
-        (generation.EDIT, lambda api: edit(api, [("commonPrompt", "밝게")])),
-        (generation.COPY, copy),
+        (common_generation.IMAGES, generate),
+        (common_generation.EDIT, lambda api: edit(api, [("commonPrompt", "밝게")])),
+        (common_generation.COPY, copy),
     ],
 )
 def test_request_over_its_own_server_limit_times_out(api, monkeypatch, kind, send):
     monkeypatch.setattr(generation, "MOCK_DELAY_SECONDS", 1)
-    monkeypatch.setitem(generation.SERVER_TIMEOUT_SECONDS, kind, 0.05)
+    monkeypatch.setitem(common_generation.SERVER_TIMEOUT_SECONDS, kind, 0.05)
     status, _, body = send(api)
     assert (status, body["error"]["code"]) == (504, "TIMEOUT")
 
@@ -300,7 +302,7 @@ def test_download_url_expires_and_rejects_tampering(api, monkeypatch):
 
 def test_result_is_removed_after_retention(api, monkeypatch):
     url = generate(api)[2]["results"][0]["url"]
-    monkeypatch.setattr(generation, "RESULT_TTL_SECONDS", 0)
+    monkeypatch.setattr(common_generation, "RESULT_TTL_SECONDS", 0)
     status, _, raw = request(api + url)
     assert (status, json.loads(raw)["error"]["code"]) == (404, "RESULT_NOT_FOUND")
 
