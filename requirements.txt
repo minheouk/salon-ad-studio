@@ -13,6 +13,7 @@ ipykernel>=6            # 노트북 실행 커널
 # ── 서비스 백엔드
 psycopg[binary]>=3.2,<4
 cryptography>=44,<49
+Pillow>=11,<13
 
 # ── 모델 (네일 장면 사진 실험 서버: src/pipelines/model/)
 openai>=1.99
