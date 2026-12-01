@@ -14,6 +14,7 @@ from PIL import Image
 
 from src.pipelines.serving.api import model_path  # noqa: F401  아래 모델 코드를 불러오려면 먼저 실행돼야 한다.
 from src.pipelines.serving.common.generation import IMAGES, failed_error, timeout_error
+from src.pipelines.serving.common.price_table import mark_price_table
 from src.pipelines.serving.common.validation import ApiError
 
 import api_schema
@@ -24,7 +25,7 @@ from nailshot.price_text import PRICE_RE, repeat_price_for_all
 from nailshot.uploads import read_design
 
 QUALITY = "normal"
-# 가격표는 /edit·/copy로 다시 들어온다. 이 크기면 압축이 전혀 안 되는 사진도 장당 10MB 한도를 넘지 않는다.
+# 가격표는 /copy로 다시 들어온다. 이 크기면 압축이 전혀 안 되는 사진도 장당 10MB 한도를 넘지 않는다.
 PRICE_TABLE_MAX_SIDE = 1800
 # 입력을 바꾸면 해결되는 모델 오류. 그 밖의 모델 오류는 GENERATION_FAILED로 보낸다.
 PHOTO_ERRORS = ("INVALID_IMAGE", "NO_NAILS_DETECTED")
@@ -65,7 +66,7 @@ def data_url_bytes(url: str) -> bytes:
 def price_table_png(content: bytes) -> bytes:
     image = Image.open(io.BytesIO(content)).convert("RGB")
     image.thumbnail((PRICE_TABLE_MAX_SIDE, PRICE_TABLE_MAX_SIDE))
-    return png_bytes(image)
+    return mark_price_table(png_bytes(image))
 
 
 # ---------------------------------------------------------------- /generate

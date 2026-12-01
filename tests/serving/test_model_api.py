@@ -284,3 +284,19 @@ def test_quality_follows_the_settings_file(monkeypatch):
     apply_quality({"fast": "low", "normal": "high", "high": "max"})
     assert QUALITY[768] == "high"
     apply_quality(model_options().settings["quality"])
+
+
+def test_generated_price_table_cannot_be_edited(api, model):
+    _, _, body = generate(api, PROMPT, [PHOTO])
+    price_table, nail_tip = (request(api + result["url"])[2] for result in body["results"][:2])
+
+    assert error_of(edit(api, [("imagePrompt", "매장 이름을 바꿔 주세요")], [price_table])) == (
+        400, "PRICE_TABLE_NOT_EDITABLE", "image")
+    assert model.edit_calls == []
+    assert edit(api, [("imagePrompt", "배경을 밝게")], [nail_tip])[0] == 200
+
+
+def test_price_table_can_still_be_posted(api):
+    _, _, body = generate(api, PROMPT, [PHOTO])
+    price_table = request(api + body["results"][0]["url"])[2]
+    assert copy(api, [price_table])[0] == 200

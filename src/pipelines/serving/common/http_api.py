@@ -22,6 +22,7 @@ from src.pipelines.serving.common.generation import (
     Generator,
     Job,
 )
+from src.pipelines.serving.common.price_table import check_not_price_table
 from src.pipelines.serving.common.signed_url import check_signed_url, signed_url
 from src.pipelines.serving.common.validation import (
     MAX_COPY_IMAGES,
@@ -83,6 +84,7 @@ def check_edit_input(fields: dict[str, str], files: dict[str, list[bytes]]) -> N
     # 수정할 이미지 1장(image)과, 공통 프롬프트(commonPrompt)·개별 프롬프트(imagePrompt) 중 하나 이상을 받는다.
     check_photos(files.get("image", []), field="image")
     check_edit_instructions(fields.get("commonPrompt"), fields.get("imagePrompt"))
+    check_not_price_table(files["image"][0])
 
 
 def check_copy_input(fields: dict[str, str], files: dict[str, list[bytes]]) -> None:

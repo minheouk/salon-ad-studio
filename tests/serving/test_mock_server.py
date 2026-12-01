@@ -324,3 +324,12 @@ def test_oversized_body_is_rejected_before_reading(api):
 def test_unknown_path_returns_404(api, path):
     status, _, raw = request(api + path, b"")
     assert (status, json.loads(raw)["error"]["code"]) == (404, "NOT_FOUND")
+
+
+def test_mock_price_table_cannot_be_edited(api):
+    _, _, body = generate(api)
+    price_table, nail_tip = (request(api + result["url"])[2] for result in body["results"][:2])
+
+    status, _, error = edit(api, [("imagePrompt", "가격을 바꿔 주세요")], [price_table])
+    assert (status, error["error"]["code"], error["error"]["field"]) == (400, "PRICE_TABLE_NOT_EDITABLE", "image")
+    assert edit(api, [("imagePrompt", "배경을 밝게")], [nail_tip])[0] == 200
