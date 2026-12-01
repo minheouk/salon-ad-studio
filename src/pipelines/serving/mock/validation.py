@@ -31,14 +31,23 @@ class ApiError(Exception):
     """API가 돌려주는 오류. code는 화면이 분기할 때 쓰고, message는 사용자에게 그대로 보여 준다.
 
     status는 HTTP 상태 번호, field는 문제가 된 요청 필드 이름(필드와 관계없는 오류는 None).
+    retry_after는 429에서 Retry-After 헤더로 알릴 초.
     """
 
-    def __init__(self, code: str, message: str, status: int = 400, field: str | None = None):
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        status: int = 400,
+        field: str | None = None,
+        retry_after: int | None = None,
+    ):
         super().__init__(message)
         self.code = code
         self.message = message
         self.status = status
         self.field = field
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True)

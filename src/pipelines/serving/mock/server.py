@@ -49,7 +49,6 @@ MAX_BODY_BYTES = {
     generation.EDIT: MAX_PHOTOS * MAX_FILE_BYTES + EXTRA_BODY_BYTES,
     generation.COPY: MAX_COPY_IMAGES * MAX_FILE_BYTES + EXTRA_BODY_BYTES,
 }
-QUEUE_FULL_RETRY_AFTER_SECONDS = 10
 RESULT_PATH = re.compile(r"/api/results/([0-9a-f]{32})/([0-9]+)")
 
 # 프롬프트에 이 표시가 있으면 목업 처리가 그 상태로 끝난다. 웹의 실패·시간 초과 화면을 시험하는 용도.
@@ -195,8 +194,8 @@ class MockHandler(BaseHTTPRequestHandler):
 
     def send_error_json(self, error: ApiError) -> None:
         headers = {}
-        if error.status == HTTPStatus.TOO_MANY_REQUESTS:
-            headers["Retry-After"] = str(QUEUE_FULL_RETRY_AFTER_SECONDS)
+        if error.retry_after is not None:
+            headers["Retry-After"] = str(error.retry_after)
         payload = {"error": {"code": error.code, "field": error.field, "message": error.message}}
         self.send_json(error.status, payload, headers)
 

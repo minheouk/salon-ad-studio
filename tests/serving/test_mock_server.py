@@ -208,7 +208,8 @@ def test_edit_marker_forces_failure_in_either_prompt(api, name):
     [
         ("/generate", "[mock:failed]", 502, ("GENERATION_FAILED", "광고를 만들지 못했습니다. 다시 시도해 주세요.")),
         ("/copy", "[mock:failed]", 502, ("GENERATION_FAILED", "광고 문구를 만들지 못했습니다. 다시 시도해 주세요.")),
-        ("/generate", "[mock:timeout]", 504, ("TIMEOUT", "처리 시간이 60초를 넘었습니다. 다시 시도해 주세요.")),
+        ("/generate", "[mock:timeout]", 504, ("TIMEOUT", "처리 시간이 1100초를 넘었습니다. 다시 시도해 주세요.")),
+        ("/copy", "[mock:timeout]", 504, ("TIMEOUT", "처리 시간이 120초를 넘었습니다. 다시 시도해 주세요.")),
     ],
 )
 def test_prompt_marker_forces_failure(api, path, marker, status, body):
@@ -217,21 +218,70 @@ def test_prompt_marker_forces_failure(api, path, marker, status, body):
     assert (result[0], result[2]) == (status, {"error": {"code": code, "field": None, "message": message}})
 
 
-def test_generation_over_the_server_limit_times_out(api, monkeypatch):
+def test_edit_timeout_message_shows_the_edit_limit(api):
+    status, _, body = edit(api, [("commonPrompt", "밝게 [mock:timeout]")])
+    message = "처리 시간이 300초를 넘었습니다. 다시 시도해 주세요."
+    assert (status, body) == (504, {"error": {"code": "TIMEOUT", "field": None, "message": message}})
+
+
+@pytest.mark.parametrize(
+    ("kind", "send"),
+    [
+        (generation.IMAGES, generate),
+        (generation.EDIT, lambda api: edit(api, [("commonPrompt", "밝게")])),
+        (generation.COPY, copy),
+    ],
+)
+def test_request_over_its_own_server_limit_times_out(api, monkeypatch, kind, send):
     monkeypatch.setattr(generation, "MOCK_DELAY_SECONDS", 1)
-    monkeypatch.setattr(generation, "SERVER_TIMEOUT_SECONDS", 0.05)
-    status, _, body = generate(api)
+    monkeypatch.setitem(generation.SERVER_TIMEOUT_SECONDS, kind, 0.05)
+    status, _, body = send(api)
     assert (status, body["error"]["code"]) == (504, "TIMEOUT")
 
 
-def test_new_request_is_rejected_when_queue_is_full(api, monkeypatch):
+def start_in_background(target, *args) -> threading.Thread:
+    thread = threading.Thread(target=target, args=args)
+    thread.start()
+    return thread
+
+
+def test_second_generate_is_rejected_without_waiting(api, monkeypatch):
     monkeypatch.setattr(generation, "MOCK_DELAY_SECONDS", 1)
-    waiting = [threading.Thread(target=generate, args=(api,)) for _ in range(generation.MAX_PENDING_REQUESTS)]
-    for thread in waiting:
-        thread.start()
+    running = start_in_background(generate, api)
     time.sleep(0.3)
 
     status, headers, body = generate(api)
+    assert (status, body["error"]["code"], headers["Retry-After"]) == (429, "QUEUE_FULL", "60")
+    running.join()
+    assert generate(api)[0] == 200
+
+
+def send_edit(api: str):
+    return edit(api, [("commonPrompt", "밝게")])
+
+
+@pytest.mark.parametrize(
+    ("running_request", "new_request"),
+    [(generate, send_edit), (generate, copy), (send_edit, copy), (copy, send_edit)],
+)
+def test_generate_edit_and_copy_do_not_wait_for_each_other(api, monkeypatch, running_request, new_request):
+    monkeypatch.setattr(generation, "MOCK_DELAY_SECONDS", 1)
+    running = start_in_background(running_request, api)
+    time.sleep(0.3)
+
+    status, _, body = new_request(api)
+    assert status == 200
+    assert body["timing_ms"]["wait"] < 300
+    running.join()
+
+
+@pytest.mark.parametrize("send", [send_edit, copy])
+def test_edit_and_copy_reject_the_fourth_request(api, monkeypatch, send):
+    monkeypatch.setattr(generation, "MOCK_DELAY_SECONDS", 1)
+    waiting = [start_in_background(send, api) for _ in range(3)]
+    time.sleep(0.3)
+
+    status, headers, body = send(api)
     assert (status, body["error"]["code"], headers["Retry-After"]) == (429, "QUEUE_FULL", "10")
     for thread in waiting:
         thread.join()
