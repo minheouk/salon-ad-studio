@@ -468,9 +468,6 @@ let chatId = new URLSearchParams(location.search).get("chat");
 const sidebarChatList = document.querySelector("#sidebar-chat-list");
 const sidebarChatStatus = document.querySelector("#sidebar-chat-status");
 const sidebarShop = document.querySelector("#sidebar-shop");
-const sidebarShopForm = document.querySelector("#sidebar-shop-form");
-const sidebarShopEdit = document.querySelector("#edit-sidebar-shop");
-const sidebarShopStatus = document.querySelector("#sidebar-shop-status");
 const submittedPrompt = document.querySelector("#submitted-prompt");
 const SIDEBAR_CHAT_LIMIT = 5;
 let sidebarChats = [];
@@ -523,51 +520,6 @@ function showSubmittedFields(fields) {
   submittedPrompt.hidden = !submittedPrompt.textContent.trim();
   sidebarShop.hidden = false;
 }
-
-// 매장 정보 요약 자리에서 저장된 값을 직접 편집합니다.
-function setShopEditing(editing) {
-  sidebarShopForm.hidden = !editing;
-  sidebarShop.querySelector("dl").hidden = editing;
-  sidebarShopEdit.setAttribute("aria-expanded", String(editing));
-  if (!editing) sidebarShopEdit.focus();
-}
-
-sidebarShopEdit.addEventListener("click", () => {
-  if (!sidebarShopForm.hidden) return setShopEditing(false);
-  for (const field of sidebarShopForm.querySelectorAll("input")) {
-    field.value = submittedFields[field.name] ?? "";
-  }
-  sidebarShopStatus.textContent = "";
-  setShopEditing(true);
-  sidebarShopForm.elements.shop.focus();
-});
-document.querySelector("#cancel-sidebar-shop").addEventListener("click", () => setShopEditing(false));
-sidebarShopForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const fields = { ...submittedFields };
-  for (const input of sidebarShopForm.querySelectorAll("input")) {
-    input.value = input.value.trim();
-    fields[input.name] = input.value;
-  }
-  if (!sidebarShopForm.reportValidity()) return;
-  if (fields.instagramId.startsWith("@") || !/^https?:\/\/[^\s/?#]+/i.test(fields.booking)) {
-    sidebarShopStatus.textContent = "계정명은 @ 없이, 예약 링크는 http:// 또는 https://로 입력해 주세요.";
-    return;
-  }
-  const controls = Array.from(sidebarShopForm.elements);
-  controls.forEach((control) => { control.disabled = true; });
-  sidebarShopEdit.disabled = true;
-  const saved = previewFirstResult || await storeDraft(fields);
-  controls.forEach((control) => { control.disabled = false; });
-  sidebarShopEdit.disabled = false;
-  if (!saved) {
-    sidebarShopStatus.textContent = "매장 정보를 저장하지 못했습니다. 다시 시도해 주세요.";
-    return;
-  }
-  for (const input of sidebarShopForm.querySelectorAll("input")) form.elements[input.name].value = fields[input.name];
-  showSubmittedFields(fields);
-  setShopEditing(false);
-});
 
 // 채팅 목록에서 현재 작업을 표시하고 기존 복원 경로로 연결합니다.
 function renderSidebarChats(chats) {
@@ -660,17 +612,16 @@ function scheduleSave() {
 }
 
 // 현재 초안의 스냅샷을 만들고 앞선 저장이 끝난 뒤 서버에 보냅니다.
-function storeDraft(shopUpdate) {
+function storeDraft() {
   clearTimeout(saveTimer);
   saveTimer = undefined;
   if (previewFirstResult) return pendingSave;
   const fields = Object.fromEntries(fieldNames.map((name) => [name, form.elements[name].value]));
-  if (shopUpdate) for (const input of sidebarShopForm.querySelectorAll("input")) fields[input.name] = shopUpdate[input.name];
   if (!chatId && !selectedPhoto && !Object.values(fields).some((value) => value.trim())) return;
 
   chatId ??= crypto.randomUUID();
   const chat = {
-    id: chatId, fields, photo: selectedPhoto, submittedFields: shopUpdate ?? submittedFields,
+    id: chatId, fields, photo: selectedPhoto, submittedFields,
     commonPrompt: commonPrompt.value, imagePrompts: (apiResults?.results ?? []).flatMap((image, index) =>
       image.type === "nail_tip" ? [imagePrompts[index] ?? ""] : []),
     priceTablePrompt: imagePrompts[(apiResults?.results ?? []).findIndex((image) => image.type === "price_table")] ?? "",

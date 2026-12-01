@@ -19,7 +19,6 @@
         <section class="sidebar-shop" id="sidebar-shop" aria-labelledby="sidebar-shop-title" hidden>
           <div class="sidebar-shop-heading">
             <h2 id="sidebar-shop-title">매장 정보</h2>
-            <button class="button button-plain" id="edit-sidebar-shop" type="button" aria-controls="sidebar-shop-form" aria-expanded="false">수정하기</button>
           </div>
           <dl>
             <dt>매장명</dt><dd data-shop-field="shop"></dd>
@@ -27,17 +26,6 @@
             <dt>영업시간</dt><dd data-shop-field="businessHours"></dd>
             <dt>예약 링크</dt><dd data-shop-field="booking"></dd>
           </dl>
-          <form id="sidebar-shop-form" class="sidebar-shop-form" hidden>
-            <label>매장명<input name="shop" required></label>
-            <label>인스타그램 계정명<input name="instagramId" required></label>
-            <label>영업시간<input name="businessHours" required></label>
-            <label>예약 링크<input name="booking" type="url" required></label>
-            <div class="create-actions">
-              <button class="button button-plain" id="cancel-sidebar-shop" type="button">취소</button>
-              <button class="button button-primary button-brand" type="submit">저장</button>
-            </div>
-            <p id="sidebar-shop-status" role="status"></p>
-          </form>
         </section>
         <section class="sidebar-history" aria-labelledby="sidebar-history-title">
           <h2 id="sidebar-history-title">채팅 내역</h2>

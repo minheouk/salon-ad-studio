@@ -298,18 +298,9 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 .sidebar-shop { width: 100%; margin-top: 20px; }
 .sidebar-shop-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .sidebar-shop h2 { margin: 0; font-size: .92rem; }
-.sidebar-shop-heading .button { padding: 5px; color: var(--accent); font-size: .78rem; }
 .sidebar-shop dl { display: grid; gap: 4px; margin: 0; font-size: .85rem; }
-.sidebar-shop dl[hidden] { display: none; }
 .sidebar-shop dt { color: var(--muted); font-size: .75rem; }
 .sidebar-shop dd { margin: 0 0 8px; font-weight: 650; overflow-wrap: anywhere; }
-.sidebar-shop-form { display: grid; gap: 8px; }
-.sidebar-shop-form[hidden] { display: none; }
-.sidebar-shop-form label { display: grid; gap: 4px; font-size: .78rem; }
-.sidebar-shop-form input { width: 100%; min-width: 0; padding: 7px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
-.sidebar-shop-form input:focus { border-color: var(--accent); outline: none; }
-.sidebar-shop-form .button { padding: 7px 10px; }
-.sidebar-shop-form p { margin: 0; font-size: .8rem; }
 .prompt-example { margin: 0; color: var(--muted); font-size: .875rem; }
 .submitted-prompt { justify-self: end; max-width: 85%; margin: 0; padding: 10px 16px; border-radius: 16px; background: #eee5fa; white-space: pre-wrap; overflow-wrap: anywhere; }
 .create-main h1 {
