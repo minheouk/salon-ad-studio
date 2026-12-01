@@ -25,13 +25,16 @@ python -m src.pipelines.serving.api.server --port 8004
 | `model_loader.py` | `settings.yaml`을 읽어 모델을 한 번 준비 |
 | `model_pipeline.py` | 모델 함수를 불러 생성·수정·문구를 처리하고 결과를 API 형식으로 바꿈 |
 | `generation.py` | 요청 종류별로 처리하고 모델 오류를 API 오류로 바꿈 |
+| `images.py` | 사진 읽기와 PNG 변환 |
+| `price_table_image.py` | 가격표 만들기와 수정 (매장 이름·가격 다시 그리기) |
 | `model_path.py` | 모델 폴더를 불러오기 경로에 추가 |
 
 목업과 같이 쓰는 HTTP 처리·입력 검증·대기열·서명 URL은 `../common/`에 있습니다.
 
 ## 모델에서 쓰는 것
 
-`BannerJob`, `result_edit.edit_image`, `instagram.write_post`, `OpenAIModel`, `uploads.read_design`, `price_text`, `api_schema.QUALITY_TO_LEVEL`.
+`BannerJob`(`add_price_sheet`를 바꿔 씀), `banner.open_upload`·`rotate_keep`, `price_sheet.price_sheet`, `result_edit.edit_image`, `instagram.write_post`, `OpenAIModel`(`read_prices`, `_luna_json`), `uploads.read_design`, `price_text`, `api_schema.QUALITY_TO_LEVEL`.
+모델팀이 이 함수들의 입력·출력을 바꾸면 서빙도 함께 고쳐야 합니다.
 실험용 화면과 서버(`nailshot/app.py`, `nail_server.py`)는 쓰지 않습니다.
 
 ## 가격표
@@ -46,8 +49,20 @@ python -m src.pipelines.serving.api.server --port 8004
 | 세트를 찾지 못했거나 가격표를 그리지 못함 | `502 GENERATION_FAILED` (이미지 생성 전에 멈춤) |
 
 - 일부 세트만 실패하면 성공한 네일팁만 돌려줍니다. 모두 실패하면 오류를 돌려줍니다.
-- 가격표는 긴 변을 1800px로 줄입니다. `/copy`의 장당 10MB 한도를 넘지 않게 하기 위해서입니다.
-- 가격표는 수정할 수 없습니다. `/edit`에 가격표를 보내면 모델을 부르지 않고 `400 PRICE_TABLE_NOT_EDITABLE`을 보냅니다.
+- 가격표는 긴 변을 1600px로 줄입니다. `/edit`·`/copy`의 장당 10MB 한도를 넘지 않게 하기 위해서입니다.
+
+### 가격표 수정
+
+매장 이름과 가격은 바꿀 수 없고, 배경 등 다른 부분은 수정할 수 있습니다.
+
+1. 생성할 때 글자를 넣기 전 사진과 배치 정보(가격·위치·매장 이름)를 가격표 PNG 안에 보이지 않게 넣습니다.
+2. `/edit`에 가격표가 오면 요청이 매장 이름이나 가격을 바꾸려는 것인지 AI가 판단합니다. 그렇다면 이미지 모델을 부르지 않고 `400 PRICE_TABLE_NOT_EDITABLE`을 보냅니다.
+3. 아니면 글자가 없는 사진만 이미지 모델로 고치고, 저장해 둔 매장 이름과 가격을 프로그램으로 다시 그립니다.
+
+- 판단이 틀려도 글자는 저장된 값으로 그리므로 매장 이름과 가격은 바뀌지 않습니다.
+- 이미지 모델이 네일팁을 움직이면 가격 배지 위치가 어긋날 수 있습니다.
+- PNG를 다른 형식으로 바꾸거나 다시 저장하면 정보가 사라져 보통 이미지로 다룹니다. 그러면 글자를 지킬 수 없습니다.
+- 정보에는 글자를 넣기 전 고객 사진이 들어 있습니다.
 
 ## 그 밖의 오류
 
@@ -70,4 +85,4 @@ python -m src.pipelines.serving.api.server --port 8004
 - 실제 모델로 생성·수정·문구·PNG 다운로드 (VM)
 - 시간 제한(1100·300·120초)과 OpenAI 속도 제한
 - 팀 VM에서 가격표의 한글 매장명이 깨지지 않는지 (모델 코드의 글꼴 목록이 Windows 글꼴 중심)
-- 웹 화면에서 가격표 수정 입력을 막았는지 (막지 않아도 서빙이 거절하지만, 사용자는 요청한 뒤에야 알게 됨)
+- 가격표 배경을 수정했을 때 네일팁의 모양과 위치가 유지되는지

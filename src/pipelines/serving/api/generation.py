@@ -19,14 +19,16 @@ from src.pipelines.serving.common.validation import ApiError
 
 # OpenAI 호출 1번의 제한 시간. 남은 시간이 이보다 짧으면, 결과를 버리게 될 호출을 시작하지 않는다.
 CALL_TIMEOUT_SECONDS = {EDIT: 240, COPY: 90}
+# 가격표 수정 요청이 매장 이름·가격을 바꾸려는 것인지 판단하는 글 호출의 제한 시간
+JUDGE_TIMEOUT_SECONDS = 30
 # 수정 전용 이미지 호출 자리. 생성과 나눠 써야 12세트 생성 중에도 수정이 밀리지 않는다.
 EDIT_IMAGE_SLOTS = 1
 
 
-def single_call_model(model, kind: str):
+def single_call_model(model, timeout: int):
     """수정·문구용 모델. 원래 모델을 얕게 복사해 비용 기록은 함께 쓰고, 자동 재시도만 끈다."""
     single = copy.copy(model)
-    single.client = model.client.with_options(timeout=CALL_TIMEOUT_SECONDS[kind], max_retries=0)
+    single.client = model.client.with_options(timeout=timeout, max_retries=0)
     return single
 
 
@@ -41,9 +43,10 @@ class ModelGenerator(Generator):
     def __init__(self, model) -> None:
         super().__init__()
         self.model = model
-        self.edit_model = single_call_model(model, EDIT)
+        self.edit_model = single_call_model(model, CALL_TIMEOUT_SECONDS[EDIT])
         self.edit_model.slots = threading.Semaphore(EDIT_IMAGE_SLOTS)
-        self.copy_model = single_call_model(model, COPY)
+        self.judge_model = single_call_model(model, JUDGE_TIMEOUT_SECONDS)
+        self.copy_model = single_call_model(model, CALL_TIMEOUT_SECONDS[COPY])
 
     def produce(self, job: Job, deadline: float) -> Output:
         if deadline - time.monotonic() < CALL_TIMEOUT_SECONDS.get(job.kind, 0):
@@ -67,5 +70,6 @@ class ModelGenerator(Generator):
             return Output(results=results)
         if job.kind == EDIT:
             common, individual = fields.get("commonPrompt", ""), fields.get("imagePrompt", "")
-            return Output(results=edit_ad(self.edit_model, job.files[0], common, individual))
+            results = edit_ad(self.edit_model, self.judge_model, job.files[0], common, individual)
+            return Output(results=results)
         return Output(copy=write_copy(self.copy_model, job.files, fields))

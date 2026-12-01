@@ -326,10 +326,31 @@ def test_unknown_path_returns_404(api, path):
     assert (status, json.loads(raw)["error"]["code"]) == (404, "NOT_FOUND")
 
 
-def test_mock_price_table_cannot_be_edited(api):
+@pytest.mark.parametrize(
+    ("prompt", "status"),
+    [
+        ("가격을 5만원으로 바꿔 주세요", 400),
+        ("매장 이름을 바꿔 주세요", 400),
+        ("배경만 밝게 해 주세요", 200),
+        ("가격은 그대로 두고 배경만 밝게", 200),
+    ],
+)
+def test_mock_rejects_only_shop_name_and_price_changes_on_the_price_table(api, prompt, status):
     _, _, body = generate(api)
     price_table, nail_tip = (request(api + result["url"])[2] for result in body["results"][:2])
 
-    status, _, error = edit(api, [("imagePrompt", "가격을 바꿔 주세요")], [price_table])
-    assert (status, error["error"]["code"], error["error"]["field"]) == (400, "PRICE_TABLE_NOT_EDITABLE", "image")
-    assert edit(api, [("imagePrompt", "배경을 밝게")], [nail_tip])[0] == 200
+    assert edit(api, [("imagePrompt", prompt)], [price_table])[0] == status
+    assert edit(api, [("imagePrompt", prompt)], [nail_tip])[0] == 200
+
+
+def test_mock_label_change_error_points_at_the_prompt(api):
+    price_table = request(api + generate(api)[2]["results"][0]["url"])[2]
+    _, _, body = edit(api, [("imagePrompt", "가격을 올려 주세요")], [price_table])
+    assert (body["error"]["code"], body["error"]["field"]) == ("PRICE_TABLE_NOT_EDITABLE", "imagePrompt")
+
+
+def test_mock_edited_price_table_is_still_a_price_table(api):
+    price_table = request(api + generate(api)[2]["results"][0]["url"])[2]
+    edited_url = edit(api, [("imagePrompt", "배경만 밝게")], [price_table])[2]["result"]["url"]
+    edited = request(api + edited_url)[2]
+    assert edit(api, [("imagePrompt", "가격을 올려 주세요")], [edited])[0] == 400

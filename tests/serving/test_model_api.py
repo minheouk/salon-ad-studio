@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import os
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from src.pipelines.serving.api import model_pipeline
+from src.pipelines.serving.api import price_table_image
 from src.pipelines.serving.api.generation import ModelGenerator
 from src.pipelines.serving.api.model_loader import apply_quality, model_options
 from src.pipelines.serving.common import generation as common_generation
@@ -19,7 +20,7 @@ from src.pipelines.serving.common.http_api import ApiHandler
 from src.pipelines.serving.common.validation import MAX_FILE_BYTES
 from tests.serving.test_mock_server import STORE_FIELDS, copy, edit, generate, request
 
-from nailshot import banner  # isort: skip  (model_pipeline이 모델 폴더를 불러오기 경로에 넣은 뒤에 불러온다)
+from nailshot import banner  # isort: skip  (price_table_image가 모델 폴더를 불러오기 경로에 넣은 뒤에 불러온다)
 from nailshot.config import QUALITY, UserError, load_settings
 from nailshot.price_text import parse_prices
 
@@ -47,6 +48,7 @@ class FakeModel:
         self.client = SimpleNamespace(with_options=self.with_options)
         self.sheet_calls, self.scene_calls, self.edit_calls, self.copy_calls = [], [], [], []
         self.failing_scenes = 0
+        self.label_checks, self.label_answer = [], {"changes_labels": False}
         self.lock = threading.Lock()
         self.scene_delay = 0
 
@@ -82,6 +84,10 @@ class FakeModel:
         if number <= self.failing_scenes:
             raise UserError(400, "OpenAI 안전 필터에 걸린 사진이에요.", "CONTENT_POLICY")
         return Image.new("RGB", (1024, 1280), (255, 0, 0)), 10, {"usd": 0.0}
+
+    def _luna_json(self, name, instructions, schema, content, effort="low", max_tokens=4000, label=""):
+        self.label_checks.append(content[0]["text"])
+        return self.label_answer
 
     def _image_options(self, kw, stream):
         return kw
@@ -211,9 +217,10 @@ def test_model_crash_fails_at_once_instead_of_waiting_for_the_limit(api, monkeyp
 
 
 def test_price_table_is_small_enough_to_send_back_to_edit_and_copy():
-    noise = Image.effect_noise((2560, 2560), 120).convert("RGB")
-    png = model_pipeline.price_table_png(image_bytes(noise, "JPEG"))
-    assert len(png) <= MAX_FILE_BYTES
+    side = price_table_image.PRICE_TABLE_MAX_SIDE
+    noise = Image.frombytes("RGB", (side, side), os.urandom(side * side * 3))
+    layout = {"priced": [], "layout": [], "brand": "오라네일"}
+    assert len(price_table_image.price_table_png(noise, layout, ref_size=1024)) <= MAX_FILE_BYTES
 
 
 def test_edit_combines_both_prompts_and_returns_one_png(api, model):
@@ -286,14 +293,82 @@ def test_quality_follows_the_settings_file(monkeypatch):
     apply_quality(model_options().settings["quality"])
 
 
-def test_generated_price_table_cannot_be_edited(api, model):
+def make_price_table(api) -> bytes:
     _, _, body = generate(api, PROMPT, [PHOTO])
-    price_table, nail_tip = (request(api + result["url"])[2] for result in body["results"][:2])
+    return request(api + body["results"][0]["url"])[2]
 
-    assert error_of(edit(api, [("imagePrompt", "매장 이름을 바꿔 주세요")], [price_table])) == (
-        400, "PRICE_TABLE_NOT_EDITABLE", "image")
+
+def edited_image(api, response) -> Image.Image:
+    status, _, body = response
+    assert status == 200, body
+    return Image.open(io.BytesIO(request(api + body["result"]["url"])[2])).convert("RGB")
+
+
+BADGE_COLOR = (48, 37, 49)
+
+
+def has_badges(image: Image.Image) -> bool:
+    return BADGE_COLOR in {color for _, color in image.getcolors(2**24)}
+
+
+def test_background_edit_of_the_price_table_draws_the_same_labels_again(api, model):
+    price_table = make_price_table(api)
+    edited = edited_image(api, edit(api, [("imagePrompt", "배경만 밝게")], [price_table]))
+
+    assert model.label_checks == ["배경만 밝게"]
+    # 이미지 모델에는 글자가 없는 사진만 보낸다.
+    sent = Image.open(io.BytesIO(model.edit_calls[0][1]["image"][0][1])).convert("RGB")
+    assert has_badges(Image.open(io.BytesIO(price_table)).convert("RGB"))
+    assert not has_badges(sent)
+    # 이미지 모델의 결과(검은 사진) 위에 가격 배지가 다시 그려진다.
+    assert edited.getpixel((0, 0)) == (0, 0, 0)
+    assert has_badges(edited)
+
+
+def test_shop_name_and_prices_are_drawn_again_from_the_generated_values(api, monkeypatch):
+    drawn = []
+    real = price_table_image.price_sheet
+
+    def record(image, priced, brand="", layout_sets=None):
+        drawn.append(([price for _, price in priced], brand))
+        return real(image, priced, brand, layout_sets=layout_sets)
+
+    monkeypatch.setattr(price_table_image, "price_sheet", record)
+    price_table = make_price_table(api)
+    edit(api, [("imagePrompt", "배경만 밝게")], [price_table])
+    assert drawn == [(["4.0"] * 3, STORE_FIELDS["shop"])] * 2
+
+
+def test_shop_name_or_price_change_is_rejected_before_paying_for_an_image(api, model):
+    price_table = make_price_table(api)
+    model.label_answer["changes_labels"] = True
+    assert error_of(edit(api, [("imagePrompt", "가격을 5만원으로")], [price_table])) == (
+        400, "PRICE_TABLE_NOT_EDITABLE", "imagePrompt")
     assert model.edit_calls == []
-    assert edit(api, [("imagePrompt", "배경을 밝게")], [nail_tip])[0] == 200
+
+
+def test_edited_price_table_can_be_edited_again(api, model):
+    price_table = make_price_table(api)
+    _, _, body = edit(api, [("imagePrompt", "배경만 밝게")], [price_table])
+    once = request(api + body["result"]["url"])[2]
+
+    assert has_badges(edited_image(api, edit(api, [("imagePrompt", "배경을 분홍색으로")], [once])))
+    sent = Image.open(io.BytesIO(model.edit_calls[1][1]["image"][0][1])).convert("RGB")
+    assert not has_badges(sent)
+
+
+def test_nail_tip_edit_does_not_check_for_label_changes(api, model):
+    assert edit(api, [("imagePrompt", "가격표 느낌의 배경")], [PHOTO])[0] == 200
+    assert model.label_checks == []
+
+
+def test_failed_price_table_drawing_stops_before_paying_for_images(api, model, monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(price_table_image, "price_sheet", fail)
+    assert error_of(generate(api, PROMPT, [PHOTO])) == (502, "GENERATION_FAILED", None)
+    assert model.scene_calls == []
 
 
 def test_price_table_can_still_be_posted(api):

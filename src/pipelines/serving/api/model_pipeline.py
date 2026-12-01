@@ -4,29 +4,25 @@
 """
 
 import base64
-import io
 import queue
 import threading
 import time
-from types import SimpleNamespace
 
 from PIL import Image
 
 from src.pipelines.serving.api import model_path  # noqa: F401  아래 모델 코드를 불러오려면 먼저 실행돼야 한다.
+from src.pipelines.serving.api.images import open_photo, png_bytes
+from src.pipelines.serving.api.price_table_image import PriceTableJob, edit_price_table
 from src.pipelines.serving.common.generation import IMAGES, failed_error, timeout_error
-from src.pipelines.serving.common.price_table import mark_price_table
+from src.pipelines.serving.common.price_table import read_price_table
 from src.pipelines.serving.common.validation import ApiError
 
 import api_schema
 from nailshot import instagram, result_edit
-from nailshot.banner import BannerJob
 from nailshot.config import UserError
 from nailshot.price_text import PRICE_RE, repeat_price_for_all
-from nailshot.uploads import read_design
 
 QUALITY = "normal"
-# 가격표는 /copy로 다시 들어온다. 이 크기면 압축이 전혀 안 되는 사진도 장당 10MB 한도를 넘지 않는다.
-PRICE_TABLE_MAX_SIDE = 1800
 # 입력을 바꾸면 해결되는 모델 오류. 그 밖의 모델 오류는 GENERATION_FAILED로 보낸다.
 PHOTO_ERRORS = ("INVALID_IMAGE", "NO_NAILS_DETECTED")
 PROMPT_ERRORS = ("INVALID_REQUEST", "CONTENT_POLICY")
@@ -44,17 +40,6 @@ def api_error(kind: str, code: str, message: str, photo_field: str, prompt_field
     return failed_error(kind)
 
 
-def open_photo(model, photo: bytes) -> tuple[bytes, Image.Image]:
-    """모델의 사진 읽기 함수는 업로드 객체를 받으므로, 같은 모양(.file)으로 감싸서 넘긴다."""
-    return read_design(SimpleNamespace(file=io.BytesIO(photo)), model.a.ref_size)
-
-
-def png_bytes(image: Image.Image) -> bytes:
-    buffer = io.BytesIO()
-    image.save(buffer, "PNG")
-    return buffer.getvalue()
-
-
 def png_result(image: Image.Image) -> tuple[bytes, str]:
     return png_bytes(image), "image/png"
 
@@ -63,15 +48,9 @@ def data_url_bytes(url: str) -> bytes:
     return base64.b64decode(url.split(",", 1)[1])
 
 
-def price_table_png(content: bytes) -> bytes:
-    image = Image.open(io.BytesIO(content)).convert("RGB")
-    image.thumbnail((PRICE_TABLE_MAX_SIDE, PRICE_TABLE_MAX_SIDE))
-    return mark_price_table(png_bytes(image))
-
-
 # ---------------------------------------------------------------- /generate
 def banner_request(model, photo: bytes, prompt: str, shop: str) -> dict:
-    """BannerJob이 받는 요청. 가격표가 첫 결과여야 하므로 가격이 없으면 이미지를 만들기 전에 거절한다."""
+    """생성 작업(BannerJob)이 받는 요청. 가격표가 첫 결과여야 하므로 가격이 없으면 이미지를 만들기 전에 거절한다."""
     item = open_photo(model, photo)
     prices, desc, rules, expected_sets = model.read_prices(prompt)
     if not prices and not rules:
@@ -96,7 +75,7 @@ def banner_request(model, photo: bytes, prompt: str, shop: str) -> dict:
     }
 
 
-def start_job(job: BannerJob) -> None:
+def start_job(job: PriceTableJob) -> None:
     """뒤에서 돌린다. 모델이 예외로 끝나도 끝 표시(None)를 넣어, 서버 상한까지 기다리지 않게 한다."""
 
     def run() -> None:
@@ -110,7 +89,7 @@ def start_job(job: BannerJob) -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
-def job_events(job: BannerJob, deadline: float):
+def job_events(job: PriceTableJob, deadline: float):
     while True:
         try:
             event = job.q.get(timeout=max(0.0, deadline - time.monotonic()))
@@ -121,37 +100,35 @@ def job_events(job: BannerJob, deadline: float):
         yield event
 
 
-def collect_ads(job: BannerJob, deadline: float) -> tuple[bytes | None, dict[int, bytes], list[dict]]:
-    """이벤트를 모아 (가격표, {세트 번호: 네일팁}, 실패한 세트)로 정리한다."""
-    price_table, nail_tips, errors = None, {}, []
+def collect_ads(job: PriceTableJob, deadline: float) -> tuple[dict[int, bytes], list[dict]]:
+    """이벤트를 모아 ({세트 번호: 네일팁}, 실패한 세트)로 정리한다."""
+    nail_tips, errors = {}, []
     for kind, event in job_events(job, deadline):
-        if kind == "price_sheet":
-            price_table = data_url_bytes(event["image"])
-        elif kind == "sets" and price_table is None:
-            # 가격표는 세트 목록보다 먼저 온다. 없으면 웹이 결과를 쓸 수 없으니 이미지 비용을 쓰기 전에 멈춘다.
-            return None, {}, []
-        elif kind == "item_banner":
+        if kind == "sets" and job.price_table is None:
+            # 가격표는 세트 목록보다 먼저 만들어진다. 없으면 웹이 결과를 쓸 수 없으니 이미지 비용을 쓰기 전에 멈춘다.
+            return {}, []
+        if kind == "item_banner":
             nail_tips[event["item"]] = data_url_bytes(event["image"])
         elif kind == "item_error":
             errors.append(event)
-    return price_table, nail_tips, errors
+    return nail_tips, errors
 
 
 def generate_ads(model, photo: bytes, prompt: str, shop: str, deadline: float) -> list[dict]:
     """가격표 1장을 맨 앞에 두고, 세트 순서대로 네일팁 이미지를 붙인다. 실패한 세트는 뺀다."""
     request = banner_request(model, photo, prompt, shop)
-    job = BannerJob(model, request, png_result, design_out=lambda analysis: None, show_cost=False)
+    job = PriceTableJob(model, request, png_result, design_out=lambda analysis: None, show_cost=False)
     start_job(job)
     try:
-        price_table, nail_tips, errors = collect_ads(job, deadline)
+        nail_tips, errors = collect_ads(job, deadline)
     finally:
         job.cancel_event.set()
     if not nail_tips and errors:
         raise api_error(IMAGES, errors[0]["code"], errors[0]["message"], "images", "prompt")
-    if price_table is None or not nail_tips:
+    if job.price_table is None or not nail_tips:
         raise failed_error(IMAGES)
     return [
-        {"type": "price_table", "png": price_table_png(price_table)},
+        {"type": "price_table", "png": job.price_table},
         *({"type": "nail_tip", "png": nail_tips[item]} for item in sorted(nail_tips)),
     ]
 
@@ -163,10 +140,13 @@ def edit_prompt(common: str, individual: str) -> str:
     return common or individual
 
 
-def edit_ad(model, image: bytes, common: str, individual: str) -> list[dict]:
+def edit_ad(model, judge, image: bytes, common: str, individual: str) -> list[dict]:
+    prompt = edit_prompt(common, individual)
+    price_table = read_price_table(image)
+    if price_table:
+        return [{"png": edit_price_table(model, judge, price_table, prompt, individual)}]
     _, current = open_photo(model, image)
-    edited = result_edit.edit_image(model, current, edit_prompt(common, individual))
-    return [{"png": png_bytes(edited)}]
+    return [{"png": png_bytes(result_edit.edit_image(model, current, prompt))}]
 
 
 # ---------------------------------------------------------------- /copy

@@ -1,5 +1,6 @@
 """목업 생성 처리. 모델을 부르지 않고 가짜 결과를 돌려준다."""
 
+import re
 import time
 
 from src.pipelines.serving.common.generation import (
@@ -11,6 +12,7 @@ from src.pipelines.serving.common.generation import (
     failed_error,
     timeout_error,
 )
+from src.pipelines.serving.common.price_table import label_change_error, read_price_table
 from src.pipelines.serving.mock.fake_results import fake_ads, fake_copy, fake_edit
 
 # 결과 이미지는 가격표 1장 + 네일 팁 최대 12장. 목업은 최대 장수로 만든다.
@@ -24,6 +26,25 @@ TIMEOUT_MARKER = "[mock:timeout]"
 # /copy는 원래 프롬프트를 받지 않지만, 실패 화면을 시험할 때만 prompt에 표시를 넣어 보낼 수 있다.
 PROMPT_FIELDS = ("prompt", "commonPrompt", "imagePrompt")
 
+# 실제 서버는 AI가 요청을 판단한다. 목업은 화면 시험용이라 단어로만 흉내 낸다.
+LABEL_WORDS = re.compile(r"가격|금액|매장\s*(이름|명)|상호|\d\s*만?\s*원")
+KEEP_WORDS = re.compile(r"그대로|유지")
+
+
+def asks_label_change(prompt: str) -> bool:
+    return bool(LABEL_WORDS.search(prompt)) and not KEEP_WORDS.search(prompt)
+
+
+def fake_output(job: Job, prompt: str) -> Output:
+    if job.kind == COPY:
+        return Output(copy=fake_copy(job.fields))
+    if job.kind != EDIT:
+        return Output(results=fake_ads(NAIL_TIP_COUNT))
+    is_price_table = read_price_table(job.files[0]) is not None
+    if is_price_table and asks_label_change(prompt):
+        raise label_change_error(job.fields.get("imagePrompt", ""))
+    return Output(results=fake_edit(is_price_table))
+
 
 class MockGenerator(Generator):
     def produce(self, job: Job, deadline: float) -> Output:
@@ -36,6 +57,4 @@ class MockGenerator(Generator):
             raise timeout_error(job.kind)
         if FAILED_MARKER in prompt:
             raise failed_error(job.kind)
-        if job.kind == COPY:
-            return Output(copy=fake_copy(job.fields))
-        return Output(results=fake_edit() if job.kind == EDIT else fake_ads(NAIL_TIP_COUNT))
+        return fake_output(job, prompt)
