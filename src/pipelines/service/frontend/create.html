@@ -133,9 +133,9 @@
       <section class="result-panel" id="example-results" aria-label="생성 결과" tabindex="-1" hidden>
         <p class="submitted-prompt" id="submitted-prompt"></p>
 
-        <div class="gallery-grid result-grid"></div>
+        <div class="result-timeline" id="result-timeline"></div>
 
-        <div class="create-field">
+        <div class="create-field result-composer">
           <ul class="image-prompt-summary" id="image-prompt-summary" aria-label="이미지별 수정 지시"></ul>
           <textarea id="common-edit-prompt" rows="3" aria-label="공통 수정 프롬프트"
             placeholder="예: 모든 네일팁 이미지의 배경을 밝게 바꿔 주세요."
@@ -154,13 +154,21 @@
     </main>
   </div>
 
+  <dialog class="auth-dialog image-zoom-dialog" id="image-zoom-dialog" aria-label="생성 이미지 확대">
+    <form method="dialog">
+      <button class="auth-close" type="submit" aria-label="확대 이미지 닫기" autofocus>×</button>
+    </form>
+    <img id="zoomed-result-image" alt="">
+  </dialog>
   <dialog class="auth-dialog image-edit-dialog" id="image-edit-dialog" aria-labelledby="image-edit-title">
     <form method="dialog">
       <button class="auth-close" type="submit" aria-label="닫기">×</button>
     </form>
     <h2 id="image-edit-title">이 이미지 <span class="brand-title-accent">수정</span></h2>
     <figure class="image-edit-preview">
-      <div class="image-placeholder nail-preview" id="selected-image-preview" aria-hidden="true"><i></i></div>
+      <button class="result-image-zoom" id="toggle-edit-image-zoom" type="button" aria-label="수정 이미지 확대" aria-pressed="false">
+        <span class="image-placeholder nail-preview" id="selected-image-preview" aria-hidden="true"><i></i></span>
+      </button>
       <figcaption id="selected-image-name"></figcaption>
     </figure>
     <form class="create-field" id="image-edit-form">
@@ -180,7 +188,7 @@
   <dialog class="auth-dialog workflow-dialog" id="export-dialog" aria-labelledby="export-title">
     <h2 id="export-title">내보낼 이미지 선택</h2>
     <div class="publish-section-heading">
-      <p>선택한 순서대로 게시 이미지에 배치됩니다.</p>
+      <p>최대 13장까지 선택할 수 있으며 선택한 순서대로 배치됩니다.</p>
       <output id="export-count">0장 선택됨</output>
     </div>
     <div class="export-grid" id="export-options"></div>
