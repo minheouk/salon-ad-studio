@@ -248,7 +248,7 @@ GPU VM은 구글의 유지보수 때문에 드물게 꺼질 수 있습니다. �
 ## 세팅 완료 체크리스트
 
 - [ ] VM 1대 생성 (L4 GPU, g2-standard-4, 디스크 100GB, HTTP/HTTPS 허용 해제)
-- [x] 시연용 `https-server` 태그 추가 및 Caddy를 통한 HTTPS 접속 확인
+- [ ] 시연용 `https-server` 태그 추가 및 Caddy를 통한 HTTPS 접속 확인
 - [ ] `nvidia-smi`, Python 3.10 확인
 - [ ] 공용 도구 설치
 - [ ] `team` 그룹, `/opt/shared` 폴더와 권한 설정
