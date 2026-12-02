@@ -210,7 +210,7 @@ def test_edit_marker_forces_failure_in_either_prompt(api, name):
     [
         ("/generate", "[mock:failed]", 502, ("GENERATION_FAILED", "광고를 만들지 못했습니다. 다시 시도해 주세요.")),
         ("/copy", "[mock:failed]", 502, ("GENERATION_FAILED", "광고 문구를 만들지 못했습니다. 다시 시도해 주세요.")),
-        ("/generate", "[mock:timeout]", 504, ("TIMEOUT", "처리 시간이 1100초를 넘었습니다. 다시 시도해 주세요.")),
+        ("/generate", "[mock:timeout]", 504, ("TIMEOUT", "처리 시간이 800초를 넘었습니다. 다시 시도해 주세요.")),
         ("/copy", "[mock:timeout]", 504, ("TIMEOUT", "처리 시간이 120초를 넘었습니다. 다시 시도해 주세요.")),
     ],
 )
