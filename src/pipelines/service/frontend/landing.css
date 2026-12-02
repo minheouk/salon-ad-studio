@@ -204,6 +204,63 @@
   .landing-benefits > article { min-height: 188px; justify-content: center; }
 }
 .landing-page .gallery-inner { padding: 0; }
+.landing-gallery-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.landing-gallery-card {
+  position: relative;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--onecut-canvas);
+}
+.landing-gallery-groups .landing-gallery-slides {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 100%;
+  gap: 0;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.landing-gallery-slides figure { min-width: 0; scroll-snap-align: start; }
+.landing-gallery-controls {
+  position: absolute;
+  inset: 9px 9px auto;
+  aspect-ratio: 4 / 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 8px;
+  pointer-events: none;
+}
+.landing-gallery-controls button {
+  pointer-events: auto;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+}
+.landing-gallery-groups figure { background: #fff; }
+@media (hover: hover) and (pointer: fine) {
+  .landing-gallery-card:not(:hover):not(:focus-within) .landing-gallery-controls button {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.landing-gallery-groups figcaption {
+  display: block;
+  padding: 6px 4px;
+  text-align: center;
+  font-size: .75rem;
+  word-break: keep-all;
+}
+
+@media (max-width: 780px) {
+  .landing-gallery-groups { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (min-width: 1024px) {
   .landing-page .site-header, .landing-page .hero { --landing-width: 1280px; }
