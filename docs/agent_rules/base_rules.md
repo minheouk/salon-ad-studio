@@ -147,6 +147,7 @@ Meeting notes:
 - The team's OpenAI budget is 30 USD in total, and the key is disabled the moment it is exceeded.
   Before running paid API calls in a loop or batch, show the estimated cost and wait for approval.
 - Never open a port to the internet. Servers on the team VM are reached through SSH port forwarding only.
+- Organizer-approved demo exception through the December 18, 2026 presentation: Caddy may expose TCP 443 on the team VM and proxy it to the demo web app. Bind the web app and all other application servers to `127.0.0.1`.
 
 ## 9. Team VM
 
@@ -159,6 +160,7 @@ The team shares one VM: NVIDIA L4 (24 GB), 16 GB RAM, 100 GB disk.
   Stop processes and notebook kernels when done. Run long jobs inside `tmux`.
 - Use only the person's own ports (`800N` for APIs, `850N` for UIs, see the member guide).
   `8000` and `8500` are for the team demo.
+- Existing firewall rules expose ports `9000`, `9001`, `8501`, and `5173`. Never run servers on those ports on an external interface. If you use your assigned `8501`, bind it to `127.0.0.1` only.
 - Do not use `sudo`. System packages are installed by the VM admin.
 
 ## 10. Before every commit
