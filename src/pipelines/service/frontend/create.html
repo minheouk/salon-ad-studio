@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>새 광고 만들기 | 원컷 네일</title>
-  <link rel="stylesheet" href="./styles.css?v=photo-guide-orientation">
-  <script src="./create.js?v=photo-guide" type="module"></script>
+  <link rel="stylesheet" href="./styles.css?v=chat-title-pencil-bold">
+  <script src="./create.js?v=chat-title-pencil-bold" type="module"></script>
 </head>
 <body>
   <div class="create-layout ad-workspace">
@@ -119,28 +119,54 @@
       </form>
 
       <section class="result-panel" id="example-results" aria-label="생성 결과" tabindex="-1" hidden>
-        <p class="submitted-prompt" id="submitted-prompt"></p>
+        <div class="submitted-request">
+          <img id="submitted-photo" class="submitted-thumbnail" alt="첨부한 네일 사진" hidden>
+          <p class="submitted-prompt" id="submitted-prompt"></p>
+        </div>
 
         <div class="result-timeline" id="result-timeline"></div>
 
-        <div class="create-field result-composer">
-          <ul class="image-prompt-summary" id="image-prompt-summary" aria-label="이미지별 수정 지시"></ul>
-          <textarea id="common-edit-prompt" rows="3" aria-label="공통 수정 프롬프트"
-            placeholder="예: 모든 네일팁 이미지의 배경을 밝게 바꿔 주세요."
-            aria-describedby="common-edit-guide common-edit-count"></textarea>
-          <div class="prompt-meta">
-            <span id="common-edit-guide">수정 가능한 이미지에 공통으로 적용할 내용</span>
-            <output id="common-edit-count" for="common-edit-prompt">0 / 200자</output>
+        <div class="result-timeline" id="pending-turn" hidden>
+          <div class="submitted-request" id="pending-edit-request" hidden>
+            <div class="submitted-thumbnails"></div>
+            <p class="submitted-prompt" id="pending-edit-prompt"></p>
           </div>
+          <p class="result-message" id="pending-turn-status" role="status"></p>
         </div>
-        <p id="batch-edit-status" class="preview-note" role="status"></p>
-        <div class="create-actions">
-          <button class="button button-primary" id="apply-edits" type="button">수정 적용</button>
-          <button class="button button-primary button-brand" id="open-export" type="button">내보내기</button>
+
+        <div id="result-controls">
+          <div class="create-field result-composer">
+            <ul class="image-prompt-summary" id="image-prompt-summary" aria-label="이미지별 수정 지시"></ul>
+            <textarea id="common-edit-prompt" rows="3" aria-label="공통 수정 프롬프트"
+              placeholder="예: 모든 네일팁 이미지의 배경을 밝게 바꿔 주세요."
+              aria-describedby="common-edit-guide common-edit-count"></textarea>
+            <div class="prompt-meta">
+              <span id="common-edit-guide">수정 가능한 이미지에 공통으로 적용할 내용</span>
+              <output id="common-edit-count" for="common-edit-prompt">0 / 200자</output>
+            </div>
+          </div>
+          <p id="batch-edit-status" class="preview-note" role="status"></p>
+          <div class="create-actions">
+            <button class="button button-primary" id="apply-edits" type="button">수정 적용</button>
+            <button class="button button-primary button-brand" id="open-export" type="button">내보내기</button>
+          </div>
         </div>
       </section>
     </main>
   </div>
+
+  <dialog class="auth-dialog" id="rename-chat-dialog" aria-labelledby="rename-chat-heading">
+    <h2 id="rename-chat-heading">채팅 이름 바꾸기</h2>
+    <form id="rename-chat-form" class="create-field">
+      <label for="chat-title-input">채팅 제목</label>
+      <input id="chat-title-input" name="title" required maxlength="60">
+      <p class="field-error" role="status"></p>
+      <div class="workflow-actions">
+        <button class="button button-outline" type="button" id="cancel-chat-rename">취소</button>
+        <button class="button button-primary" type="submit">저장</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog class="auth-dialog image-zoom-dialog" id="image-zoom-dialog" aria-label="생성 이미지 확대">
     <form method="dialog">

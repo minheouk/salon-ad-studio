@@ -1,6 +1,6 @@
 import "./app.js";
 import { editAdImages, generateAd, retryDelay } from "./api.js";
-import { listChats, loadChat, saveChat } from "./chats.js";
+import { chatTitle, listChats, loadChat, renameChat, saveChat } from "./chats.js?v=chat-title";
 import { getPublishDraft, restorePublishDraft, setApiResults } from "./publish.js?v=export-selection-count";
 import { describeResultImages } from "./result-images.js";
 
@@ -8,7 +8,7 @@ const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 const MAX_PROMPT_LENGTH = 200;
 const PHOTO_TYPES = ["image/jpeg", "image/png"];
 const previewMode = new URLSearchParams(location.search).get("preview");
-const previewFirstResult = ["first-result", "edit-history"].includes(previewMode);
+const previewFirstResult = ["first-result", "edit-history", "generating", "editing", "edit-failure", "chat-title"].includes(previewMode);
 
 const form = document.querySelector("#create-form");
 const photoInput = document.querySelector("#photo");
@@ -169,6 +169,61 @@ form.addEventListener("submit", (event) => {
 
 const createTitle = document.querySelector("#create-title");
 const resultPanel = document.querySelector("#example-results");
+const submittedPhoto = document.querySelector("#submitted-photo");
+const resultControls = document.querySelector("#result-controls");
+const pendingTurn = document.querySelector("#pending-turn");
+const pendingEditRequest = document.querySelector("#pending-edit-request");
+const pendingEditPrompt = document.querySelector("#pending-edit-prompt");
+const pendingTurnStatus = document.querySelector("#pending-turn-status");
+
+function formatEditPrompt(common, items, images) {
+  return [common, ...items.filter((item) => item.prompt).map((item) =>
+    `${images[item.index].title} · ${item.prompt}`)].filter(Boolean).join("\n");
+}
+
+// 수정 요청에 사용한 직전 버전의 사진을 표시합니다.
+function renderRequestThumbnails(container, images) {
+  const thumbnails = images.filter((image) => image?.image_url).map((image) => {
+    const thumbnail = document.createElement("img");
+    thumbnail.className = "submitted-thumbnail";
+    thumbnail.src = image.image_url;
+    thumbnail.alt = `수정 요청 원본 · ${image.title}`;
+    return thumbnail;
+  });
+  container.replaceChildren(...thumbnails);
+}
+
+function showPendingTurn(message, prompt = "", images = [], loading = true) {
+  pendingEditPrompt.textContent = prompt;
+  pendingEditRequest.hidden = !prompt;
+  renderRequestThumbnails(pendingEditRequest.querySelector(".submitted-thumbnails"), images);
+  pendingTurn.hidden = false;
+  pendingTurnStatus.classList.toggle("is-loading", loading);
+  pendingTurnStatus.textContent = message;
+  pendingTurn.scrollIntoView({ block: "nearest" });
+}
+
+function showSubmittedPhoto() {
+  const source = previewFirstResult ? "./assets/photo-guide/correct.jpg" : previewUrl;
+  if (source) submittedPhoto.src = source;
+  else submittedPhoto.removeAttribute("src");
+  submittedPhoto.hidden = !source;
+}
+
+function showGenerationProgress() {
+  showSubmittedPhoto();
+  createTitle.hidden = true;
+  form.hidden = true;
+  resultControls.hidden = true;
+  resultPanel.hidden = false;
+  resultPanel.focus();
+  showPendingTurn("이미지를 생성하고 있습니다…");
+}
+
+function editResultMessage(completed, failed, details = []) {
+  const summary = completed ? `수정 완료 ${completed}장` : "수정된 이미지가 없습니다";
+  return [failed ? `${summary} · 실패 ${failed}장` : summary, ...details].join("\n");
+}
 const commonPrompt = document.querySelector("#common-edit-prompt");
 const commonPromptCount = document.querySelector("#common-edit-count");
 const editDialog = document.querySelector("#image-edit-dialog");
@@ -252,46 +307,48 @@ function createResultCard(image, index) {
   return card;
 }
 
-// 요청과 결과를 제출 순서로 표시하고 현재 버전의 카드에만 수정 버튼을 붙입니다.
-function renderResultTimeline(images) {
-  const initial = apiResults.initial_results ?? apiResults.results;
-  const initialImages = describeResultImages({ results: initial });
-  const latestCards = new Map();
-  const firstGrid = document.createElement("div");
-  firstGrid.className = "gallery-grid result-grid";
-  const timeline = [firstGrid];
+// 현재 회차의 전체 이미지 목록을 카드로 표시합니다.
+function createResultGrid(images, isLatest) {
+  const grid = document.createElement("div");
+  grid.className = isLatest ? "gallery-grid result-grid" : "gallery-grid result-grid result-grid-history";
+  grid.append(...images.map((image, index) => createResultCard(image, isLatest ? index : undefined)));
+  return grid;
+}
 
-  // 같은 이미지 자리에서 가장 최근에 성공한 카드의 위치를 찾습니다.
-  for (const turn of apiResults.edit_turns ?? []) {
-    for (const item of turn.items) {
-      if (item.image) latestCards.set(item.index, item);
-    }
-  }
-  firstGrid.append(...initialImages.map((image, index) =>
-    createResultCard(image, latestCards.has(index) ? undefined : index)));
+// 첫 생성부터 수정 결과를 순서대로 반영해 회차별 전체 이미지 목록을 표시합니다.
+function renderResultTimeline(images, latestEditMessage) {
+  const turns = apiResults.edit_turns ?? [];
+  const latestTurn = turns.at(-1);
+  const currentImages = describeResultImages({ results: apiResults.initial_results ?? apiResults.results });
+  const timeline = [createResultGrid(currentImages, turns.length === 0)];
 
-  for (const turn of apiResults.edit_turns ?? []) {
+  for (const turn of turns) {
+    const request = document.createElement("div");
+    request.className = "submitted-request";
+    const thumbnails = document.createElement("div");
+    thumbnails.className = "submitted-thumbnails";
+    renderRequestThumbnails(thumbnails, turn.items.map(({ index }) => currentImages[index]));
     const prompt = document.createElement("p");
     prompt.className = "submitted-prompt";
-    prompt.textContent = [
-      turn.common_prompt,
-      ...turn.items.filter((item) => item.prompt).map((item) => `${images[item.index].title} · ${item.prompt}`),
-    ].filter(Boolean).join("\n");
+    prompt.textContent = formatEditPrompt(turn.common_prompt, turn.items, images);
+    request.append(thumbnails, prompt);
 
-    const grid = document.createElement("div");
-    grid.className = "gallery-grid result-grid";
-    grid.append(...turn.items.filter((item) => item.image).map((item) =>
-      createResultCard(
-        { ...images[item.index], ...item.image },
-        latestCards.get(item.index) === item ? item.index : undefined,
-      )));
-    timeline.push(prompt, grid);
+    const completedItems = turn.items.filter((item) => item.image);
+    for (const { index, image } of completedItems) {
+      currentImages[index] = { ...currentImages[index], ...image };
+    }
+    const summary = document.createElement("p");
+    summary.className = "result-message";
+    summary.textContent = turn === latestTurn && latestEditMessage
+      ? latestEditMessage : editResultMessage(completedItems.length, turn.items.length - completedItems.length);
+    timeline.push(request, createResultGrid(currentImages, turn === latestTurn), summary);
   }
   resultTimeline.replaceChildren(...timeline);
 }
 
 // 결과 카드와 내보내기 목록을 갱신하고 결과 화면을 엽니다.
-function showResults() {
+function showResults(latestEditMessage) {
+  showSubmittedPhoto();
   const images = describeResultImages(apiResults);
   const turns = apiResults.edit_turns ?? [];
   const originals = apiResults.initial_results
@@ -305,7 +362,9 @@ function showResults() {
       title: `${images[item.index].title} · ${index + 1}차 수정`,
     })));
   setApiResults(apiResults, [...originals, ...revisions]);
-  renderResultTimeline(images);
+  renderResultTimeline(images, latestEditMessage);
+  pendingTurn.hidden = true;
+  resultControls.hidden = false;
   renderImagePromptSummary(images);
   createTitle.hidden = true;
   form.hidden = true;
@@ -375,8 +434,8 @@ function showEditProgress(busy) {
   editing = busy;
   resultPanel.querySelectorAll("button").forEach((button) => { button.disabled = busy; });
   editForm.querySelectorAll("button").forEach((button) => { button.disabled = busy; });
-  commonPrompt.readOnly = busy;
-  imagePrompt.readOnly = busy;
+  commonPrompt.disabled = busy;
+  imagePrompt.disabled = busy;
 }
 
 // 이미지 수정을 요청하고 성공한 결과와 재시도 대상을 각각 반영합니다.
@@ -392,7 +451,12 @@ async function submitImageEdits(targets, common, status) {
   }
 
   failedEdits = [];
-  status.textContent = `이미지 ${targets.length}장을 수정하고 있습니다…`;
+  status.textContent = "";
+  const currentImages = describeResultImages(apiResults);
+  const request = formatEditPrompt(common, targets.map(({ index, image_prompt }) =>
+    ({ index, prompt: image_prompt })), currentImages);
+  showPendingTurn(`이미지 ${targets.length}장을 수정하고 있습니다…`, request,
+    targets.map(({ index }) => currentImages[index]));
   showEditProgress(true);
   try {
     const images = targets.map(({ image_id, image_prompt }) => ({ image_id, image_prompt }));
@@ -417,13 +481,18 @@ async function submitImageEdits(targets, common, status) {
       commonPrompt.value = "";
       validatePrompt(commonPrompt, commonPromptCount);
     }
-    const failure = failedEdits.length ? ` 실패 ${failedEdits.length}장. ${failedEdits[0].message}` : "";
-    batchStatus.textContent = `수정 완료 ${completed}장.${failure}`;
-    showResults();
+    const message = editResultMessage(completed, failedEdits.length, failedEdits.map(({ target, message }) =>
+      `${currentImages[target.index].title} · ${message}`));
+    if (completed) {
+      showResults(message);
+      resultTimeline.lastElementChild.scrollIntoView({ block: "nearest" });
+    } else {
+      pendingTurnStatus.textContent = message;
+    }
     storeDraft();
     return true;
   } catch (error) {
-    status.textContent = error.message;
+    pendingTurnStatus.textContent = editResultMessage(0, targets.length, [error.message]);
     if (status === batchStatus && (!error.status || [429, 502, 504].includes(error.status))) {
       failedEdits = targets.map((target) => ({ target }));
     }
@@ -433,6 +502,7 @@ async function submitImageEdits(targets, common, status) {
     }
     return false;
   } finally {
+    pendingTurnStatus.classList.remove("is-loading");
     if (Date.now() >= editCooldownUntil) showEditProgress(false);
   }
 }
@@ -521,6 +591,37 @@ function showSubmittedFields(fields) {
   sidebarShop.hidden = false;
 }
 
+const renameDialog = document.querySelector("#rename-chat-dialog");
+const renameForm = document.querySelector("#rename-chat-form");
+const renameInput = renameForm.elements.title;
+const renameError = renameForm.querySelector("[role=status]");
+const renameSave = renameForm.querySelector('[type="submit"]');
+let renameTarget;
+
+document.querySelector("#cancel-chat-rename").addEventListener("click", () => renameDialog.close());
+
+renameForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const title = renameInput.value.trim();
+  if (!title) {
+    renameError.textContent = "채팅 제목을 입력해 주세요.";
+    return;
+  }
+  const chat = renameTarget;
+  renameSave.disabled = true;
+  renameError.textContent = "";
+  try {
+    const result = previewMode === "chat-title" ? { title } : await renameChat(chat.id, title);
+    chat.title = result.title;
+    renderSidebarChats(sidebarChats);
+    renameDialog.close();
+  } catch (error) {
+    renameError.textContent = error.message;
+  } finally {
+    renameSave.disabled = false;
+  }
+});
+
 // 채팅 목록에서 현재 작업을 표시하고 기존 복원 경로로 연결합니다.
 function renderSidebarChats(chats) {
   sidebarChats = chats;
@@ -528,9 +629,25 @@ function renderSidebarChats(chats) {
     const item = document.createElement("li");
     const link = document.createElement("a");
     link.href = `./create.html?chat=${encodeURIComponent(chat.id)}`;
-    link.textContent = chat.fields.shop?.trim() || "제목 없는 광고";
+    link.textContent = chatTitle(chat);
     if (chat.id === chatId) link.setAttribute("aria-current", "page");
-    item.append(link);
+    const rename = document.createElement("button");
+    rename.type = "button";
+    rename.className = "chat-title-edit";
+    rename.setAttribute("aria-label", `${chatTitle(chat)} 이름 바꾸기`);
+    rename.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+      stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m14.5 5.5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/>
+    </svg>`;
+    rename.addEventListener("click", () => {
+      if (renameSave.disabled) return;
+      renameTarget = chat;
+      renameInput.value = chatTitle(chat);
+      renameError.textContent = "";
+      renameDialog.showModal();
+      renameInput.select();
+    });
+    item.append(link, rename);
     return item;
   });
   sidebarChatList.replaceChildren(...items);
@@ -554,7 +671,7 @@ async function generateImages() {
   const photo = selectedPhoto;
   body.append("images", photo);
   button.disabled = true;
-  button.textContent = "생성 중…";
+  showGenerationProgress();
   try {
     const generation = pendingSave.then(async () => {
       const result = await generateAd(body);
@@ -565,6 +682,7 @@ async function generateImages() {
     const result = await generation;
     if (result.reused) {
       await restoreChat();
+      if (!hasResults) throw new Error("생성 결과를 불러오지 못했습니다. 다시 시도해 주세요.");
       return;
     }
     apiResults = result;
@@ -575,6 +693,10 @@ async function generateImages() {
     showResults();
     storeDraft();
   } catch (error) {
+    pendingTurn.hidden = true;
+    resultPanel.hidden = true;
+    createTitle.hidden = false;
+    form.hidden = false;
     scheduleSave();
     generationNotice.querySelector("p").textContent = error.message;
     replacePhotoAfterError = error.status === 413;
@@ -704,6 +826,12 @@ if (previewFirstResult) {
   };
   showSubmittedFields(fields);
   sidebarChatStatus.textContent = "채팅 내역이 없습니다.";
+  if (previewMode === "chat-title") {
+    renderSidebarChats([
+      { id: "preview-title-1", fields: { shop: "원컷 네일샵" } },
+      { id: "preview-title-2", fields: { shop: "모모 네일" } },
+    ]);
+  }
   apiResults = {
     results: ["correct", "tilted", "cropped", "glare"].map((sample, index) => ({
       image_id: `preview-${sample}`,
@@ -723,9 +851,30 @@ if (previewFirstResult) {
       common_prompt: "",
       items: [{ index: 1, prompt: "손톱이 화면 중앙에 오도록 수정해 주세요.", image: edited }],
     }];
+    const nextEdit = { ...apiResults.results[2], image_id: "preview-edited-2", image_url: "./assets/photo-guide/tilted.jpg" };
+    apiResults.results[2] = nextEdit;
+    apiResults.edit_turns.push({
+      common_prompt: "",
+      items: [{ index: 2, prompt: "네일팁 이미지 2의 구도를 바꿔 주세요.", image: nextEdit }],
+    });
   }
-  hasResults = true;
-  showResults();
+  if (previewMode === "generating") {
+    showGenerationProgress();
+  } else {
+    hasResults = true;
+    showResults();
+    const request = "가격표 · 배경을 밝게 바꿔 주세요.\n네일팁 이미지 1 · 손톱이 화면 중앙에 오도록 수정해 주세요.";
+    const previewImages = describeResultImages(apiResults);
+    if (previewMode === "editing") {
+      showPendingTurn("이미지 2장을 수정하고 있습니다…", request, previewImages.slice(0, 2));
+      showEditProgress(true);
+    }
+    if (previewMode === "edit-failure") {
+      showPendingTurn(editResultMessage(0, 1, [
+        "가격표 · 매장 이름과 가격은 수정할 수 없습니다. 배경 등 다른 부분만 요청해 주세요.",
+      ]), "가격표 · 매장 이름과 가격 글자를 키워 주세요.", previewImages.slice(0, 1), false);
+    }
+  }
 } else {
   void restoreChat();
 }
