@@ -5,7 +5,7 @@ import zlib
 
 import pytest
 
-from src.pipelines.serving.mock.validation import (
+from src.pipelines.serving.common.validation import (
     MAX_COPY_IMAGES,
     MAX_FILE_BYTES,
     ApiError,

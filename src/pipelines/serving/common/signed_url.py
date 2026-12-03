@@ -9,7 +9,7 @@ import hmac
 import secrets
 import time
 
-from src.pipelines.serving.mock.validation import ApiError
+from src.pipelines.serving.common.validation import ApiError
 
 # 결과를 다시 조회하는 API가 없으므로, 생성 응답에서 받은 주소를 결과 보관 기간(24시간) 동안 쓸 수 있게 한다.
 URL_TTL_SECONDS = 24 * 60 * 60

@@ -1,6 +1,5 @@
-"""목업 API의 입력 검증.
+"""목업과 실제 서빙 API가 같이 쓰는 입력 검증.
 
-실제 서빙 API도 같은 규칙으로 검사하도록, 검증만 따로 모아 둔다.
 이미지는 Pillow 없이 파일 구조(시그니처, 청크, 마커)만 읽어서 손상 여부와 해상도를 확인한다.
 """
 
@@ -31,14 +30,23 @@ class ApiError(Exception):
     """API가 돌려주는 오류. code는 화면이 분기할 때 쓰고, message는 사용자에게 그대로 보여 준다.
 
     status는 HTTP 상태 번호, field는 문제가 된 요청 필드 이름(필드와 관계없는 오류는 None).
+    retry_after는 429에서 Retry-After 헤더로 알릴 초.
     """
 
-    def __init__(self, code: str, message: str, status: int = 400, field: str | None = None):
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        status: int = 400,
+        field: str | None = None,
+        retry_after: int | None = None,
+    ):
         super().__init__(message)
         self.code = code
         self.message = message
         self.status = status
         self.field = field
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True)
@@ -49,7 +57,7 @@ class Photo:
 
 
 def check_prompt(prompt: object, field: str = "prompt") -> str:
-    """앞뒤 공백을 뺀 값으로 비었는지와 길이를 검사한다. 목업은 빈 값을 받지 않는 실제 서비스 규칙을 따른다."""
+    """앞뒤 공백을 뺀 값으로 비었는지와 길이를 검사한다. 빈 값은 받지 않는다."""
     text = prompt.strip() if isinstance(prompt, str) else ""
     if not text:
         raise ApiError("EMPTY_PROMPT", "요청 내용을 입력해 주세요.", field=field)

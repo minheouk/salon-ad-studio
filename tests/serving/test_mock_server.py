@@ -10,8 +10,10 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from src.pipelines.serving.mock import generation, signed_url
-from src.pipelines.serving.mock.server import MockHandler
+from src.pipelines.serving.common import generation as common_generation
+from src.pipelines.serving.common import signed_url
+from src.pipelines.serving.common.http_api import ApiHandler
+from src.pipelines.serving.mock import generation
 from tests.serving.test_mock_validation import make_jpeg, make_png
 
 STORE_FIELDS = {
@@ -25,7 +27,7 @@ PROMPT = "겨울 분위기의 12월 이달의 아트를 만들어 주세요."
 
 @pytest.fixture(scope="module")
 def server_url():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), MockHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ApiHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()
@@ -36,7 +38,7 @@ def server_url():
 def api(server_url, monkeypatch):
     """테스트마다 빈 결과 저장소를 쓰고, 목업 대기 시간은 0초로 줄인다."""
     monkeypatch.setattr(generation, "MOCK_DELAY_SECONDS", 0)
-    MockHandler.generator = generation.Generator()
+    ApiHandler.generator = generation.MockGenerator()
     return server_url
 
 
@@ -208,7 +210,8 @@ def test_edit_marker_forces_failure_in_either_prompt(api, name):
     [
         ("/generate", "[mock:failed]", 502, ("GENERATION_FAILED", "광고를 만들지 못했습니다. 다시 시도해 주세요.")),
         ("/copy", "[mock:failed]", 502, ("GENERATION_FAILED", "광고 문구를 만들지 못했습니다. 다시 시도해 주세요.")),
-        ("/generate", "[mock:timeout]", 504, ("TIMEOUT", "처리 시간이 60초를 넘었습니다. 다시 시도해 주세요.")),
+        ("/generate", "[mock:timeout]", 504, ("TIMEOUT", "처리 시간이 800초를 넘었습니다. 다시 시도해 주세요.")),
+        ("/copy", "[mock:timeout]", 504, ("TIMEOUT", "처리 시간이 120초를 넘었습니다. 다시 시도해 주세요.")),
     ],
 )
 def test_prompt_marker_forces_failure(api, path, marker, status, body):
@@ -217,21 +220,70 @@ def test_prompt_marker_forces_failure(api, path, marker, status, body):
     assert (result[0], result[2]) == (status, {"error": {"code": code, "field": None, "message": message}})
 
 
-def test_generation_over_the_server_limit_times_out(api, monkeypatch):
+def test_edit_timeout_message_shows_the_edit_limit(api):
+    status, _, body = edit(api, [("commonPrompt", "밝게 [mock:timeout]")])
+    message = "처리 시간이 300초를 넘었습니다. 다시 시도해 주세요."
+    assert (status, body) == (504, {"error": {"code": "TIMEOUT", "field": None, "message": message}})
+
+
+@pytest.mark.parametrize(
+    ("kind", "send"),
+    [
+        (common_generation.IMAGES, generate),
+        (common_generation.EDIT, lambda api: edit(api, [("commonPrompt", "밝게")])),
+        (common_generation.COPY, copy),
+    ],
+)
+def test_request_over_its_own_server_limit_times_out(api, monkeypatch, kind, send):
     monkeypatch.setattr(generation, "MOCK_DELAY_SECONDS", 1)
-    monkeypatch.setattr(generation, "SERVER_TIMEOUT_SECONDS", 0.05)
-    status, _, body = generate(api)
+    monkeypatch.setitem(common_generation.SERVER_TIMEOUT_SECONDS, kind, 0.05)
+    status, _, body = send(api)
     assert (status, body["error"]["code"]) == (504, "TIMEOUT")
 
 
-def test_new_request_is_rejected_when_queue_is_full(api, monkeypatch):
+def start_in_background(target, *args) -> threading.Thread:
+    thread = threading.Thread(target=target, args=args)
+    thread.start()
+    return thread
+
+
+def test_second_generate_is_rejected_without_waiting(api, monkeypatch):
     monkeypatch.setattr(generation, "MOCK_DELAY_SECONDS", 1)
-    waiting = [threading.Thread(target=generate, args=(api,)) for _ in range(generation.MAX_PENDING_REQUESTS)]
-    for thread in waiting:
-        thread.start()
+    running = start_in_background(generate, api)
     time.sleep(0.3)
 
     status, headers, body = generate(api)
+    assert (status, body["error"]["code"], headers["Retry-After"]) == (429, "QUEUE_FULL", "60")
+    running.join()
+    assert generate(api)[0] == 200
+
+
+def send_edit(api: str):
+    return edit(api, [("commonPrompt", "밝게")])
+
+
+@pytest.mark.parametrize(
+    ("running_request", "new_request"),
+    [(generate, send_edit), (generate, copy), (send_edit, copy), (copy, send_edit)],
+)
+def test_generate_edit_and_copy_do_not_wait_for_each_other(api, monkeypatch, running_request, new_request):
+    monkeypatch.setattr(generation, "MOCK_DELAY_SECONDS", 1)
+    running = start_in_background(running_request, api)
+    time.sleep(0.3)
+
+    status, _, body = new_request(api)
+    assert status == 200
+    assert body["timing_ms"]["wait"] < 300
+    running.join()
+
+
+@pytest.mark.parametrize("send", [send_edit, copy])
+def test_edit_and_copy_reject_the_fourth_request(api, monkeypatch, send):
+    monkeypatch.setattr(generation, "MOCK_DELAY_SECONDS", 1)
+    waiting = [start_in_background(send, api) for _ in range(3)]
+    time.sleep(0.3)
+
+    status, headers, body = send(api)
     assert (status, body["error"]["code"], headers["Retry-After"]) == (429, "QUEUE_FULL", "10")
     for thread in waiting:
         thread.join()
@@ -250,7 +302,7 @@ def test_download_url_expires_and_rejects_tampering(api, monkeypatch):
 
 def test_result_is_removed_after_retention(api, monkeypatch):
     url = generate(api)[2]["results"][0]["url"]
-    monkeypatch.setattr(generation, "RESULT_TTL_SECONDS", 0)
+    monkeypatch.setattr(common_generation, "RESULT_TTL_SECONDS", 0)
     status, _, raw = request(api + url)
     assert (status, json.loads(raw)["error"]["code"]) == (404, "RESULT_NOT_FOUND")
 
@@ -272,3 +324,33 @@ def test_oversized_body_is_rejected_before_reading(api):
 def test_unknown_path_returns_404(api, path):
     status, _, raw = request(api + path, b"")
     assert (status, json.loads(raw)["error"]["code"]) == (404, "NOT_FOUND")
+
+
+@pytest.mark.parametrize(
+    ("prompt", "status"),
+    [
+        ("가격을 5만원으로 바꿔 주세요", 400),
+        ("매장 이름을 바꿔 주세요", 400),
+        ("배경만 밝게 해 주세요", 200),
+        ("가격은 그대로 두고 배경만 밝게", 200),
+    ],
+)
+def test_mock_rejects_only_shop_name_and_price_changes_on_the_price_table(api, prompt, status):
+    _, _, body = generate(api)
+    price_table, nail_tip = (request(api + result["url"])[2] for result in body["results"][:2])
+
+    assert edit(api, [("imagePrompt", prompt)], [price_table])[0] == status
+    assert edit(api, [("imagePrompt", prompt)], [nail_tip])[0] == 200
+
+
+def test_mock_label_change_error_points_at_the_prompt(api):
+    price_table = request(api + generate(api)[2]["results"][0]["url"])[2]
+    _, _, body = edit(api, [("imagePrompt", "가격을 올려 주세요")], [price_table])
+    assert (body["error"]["code"], body["error"]["field"]) == ("PRICE_TABLE_NOT_EDITABLE", "imagePrompt")
+
+
+def test_mock_edited_price_table_is_still_a_price_table(api):
+    price_table = request(api + generate(api)[2]["results"][0]["url"])[2]
+    edited_url = edit(api, [("imagePrompt", "배경만 밝게")], [price_table])[2]["result"]["url"]
+    edited = request(api + edited_url)[2]
+    assert edit(api, [("imagePrompt", "가격을 올려 주세요")], [edited])[0] == 400
