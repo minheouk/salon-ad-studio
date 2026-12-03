@@ -148,9 +148,12 @@ class BannerJob:
         t_item = time.time()
         done_item = lambda st: self.report.item(i, 상태=st, **{"생성 시간(초)": round(time.time() - t_item, 1)})
         try:
+            self.check_cancelled()
             img, tip_imgs, info = self.make_item(i, raw, d, tipset)
             done_item("완료")
             self.judge_fingers(i, img, tip_imgs, info)
+        except InterruptedError:                 # 취소됨 (서빙 시간 초과 · 가격표 없음 등) - 결과도 오류도 안 보내요
+            done_item("취소")
         except UserError as e:
             done_item(f"실패: {e.msg}")
             print(f"배너 {i + 1}번 실패 [{e.code}]: {e.msg}")
@@ -226,9 +229,12 @@ class BannerJob:
 
     def make_item(self, i, raw, d, tipset):
         r = self.req
+        self.check_cancelled()
         self.stage(i, "analyzing", "디자인 인식 · 손 고르는 중...")
         tip_imgs = self.safe_tips(d, tipset)
+        self.check_cancelled()
         ref, an = self.analyze(raw, d, tipset, tip_imgs)
+        self.check_cancelled()                   # 여기서 멈추면 이미지 생성 비용이 안 들어요
         hand = self.pick_scene(i, an)
         handimg = ImageOps.exif_transpose(Image.open(scene_path(hand["id"]))).convert("RGB")
         self.stage(i, "applying", "장면 사진에 네일 입히고 음료 색 · 배경 바꾸는 중...")
@@ -238,6 +244,7 @@ class BannerJob:
                 item=i, phase="banner", index=k, image=data_url(im, 70, half=True))),
             nail_length=r["length"], nail_shape=r["shape"],
             tip_images=tip_imgs, set_image=clean_set_photo(d, tipset) if isinstance(tipset, dict) else None)
+        self.check_cancelled()
         data, mime = self.encode_result(img)
         item_usd = info.get("usd")
         with self.lock:
@@ -518,18 +525,24 @@ class BannerJob:
         return self.split_items()
 
     def run_all(self):
+        if self.cancel_event.is_set():
+            return
         work_items = self.work_list()
-        if work_items is None:
+        if work_items is None or self.cancel_event.is_set():
             return
         n_items = len(self.req["items"])
         print(f"\n배너 요청: {len(work_items)}장" + (f" (사진 {n_items}장에서 세트 나눔)" if self.req["split"] else ""))
-        threads = [threading.Thread(target=self.work, args=(i, raw, d, tip), daemon=True)
-                   for i, (raw, d, tip) in enumerate(work_items)]
-        for t in threads:
+        threads = []
+        for i, (raw, d, tip) in enumerate(work_items):
+            if self.cancel_event.is_set():      # 취소되면 더 시작하지 않아요
+                break
+            t = threading.Thread(target=self.work, args=(i, raw, d, tip), daemon=True)
             t.start()
+            threads.append(t)
         for t in threads:
             t.join()
-        self.done_event(len(work_items))
+        if not self.cancel_event.is_set():
+            self.done_event(len(work_items))
 
     def run_all_report(self):
         run_bind(self.report)                 # 세트 나누기 등 '전체' 단계도 보고서에
