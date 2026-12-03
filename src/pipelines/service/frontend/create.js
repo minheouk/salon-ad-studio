@@ -597,17 +597,30 @@ const renameInput = renameForm.elements.title;
 const renameError = renameForm.querySelector("[role=status]");
 const renameSave = renameForm.querySelector('[type="submit"]');
 let renameTarget;
+let generating = false;
+let savingTitle = false;
+
+// 생성 중에는 목록을 다시 그려도 제목 변경 버튼과 저장을 잠급니다.
+function setGenerating(busy) {
+  generating = busy;
+  renameSave.disabled = busy || savingTitle;
+  sidebarChatList.querySelectorAll(".chat-title-edit").forEach((button) => {
+    button.disabled = busy;
+  });
+}
 
 document.querySelector("#cancel-chat-rename").addEventListener("click", () => renameDialog.close());
 
 renameForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (generating || savingTitle) return;
   const title = renameInput.value.trim();
   if (!title) {
     renameError.textContent = "채팅 제목을 입력해 주세요.";
     return;
   }
   const chat = renameTarget;
+  savingTitle = true;
   renameSave.disabled = true;
   renameError.textContent = "";
   try {
@@ -618,7 +631,8 @@ renameForm.addEventListener("submit", async (event) => {
   } catch (error) {
     renameError.textContent = error.message;
   } finally {
-    renameSave.disabled = false;
+    savingTitle = false;
+    renameSave.disabled = generating;
   }
 });
 
@@ -634,13 +648,14 @@ function renderSidebarChats(chats) {
     const rename = document.createElement("button");
     rename.type = "button";
     rename.className = "chat-title-edit";
+    rename.disabled = generating;
     rename.setAttribute("aria-label", `${chatTitle(chat)} 이름 바꾸기`);
     rename.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
       stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
       <path d="m14.5 5.5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/>
     </svg>`;
     rename.addEventListener("click", () => {
-      if (renameSave.disabled) return;
+      if (generating || savingTitle) return;
       renameTarget = chat;
       renameInput.value = chatTitle(chat);
       renameError.textContent = "";
@@ -671,8 +686,9 @@ async function generateImages() {
   const photo = selectedPhoto;
   body.append("images", photo);
   button.disabled = true;
-  showGenerationProgress();
+  setGenerating(true);
   try {
+    showGenerationProgress();
     const generation = pendingSave.then(async () => {
       const result = await generateAd(body);
       if (!result.reused) savedPhoto = photo;
@@ -714,6 +730,7 @@ async function generateImages() {
       }, error.retryDelay);
     }
   } finally {
+    setGenerating(false);
     button.disabled = Date.now() < generationRetryUntil;
     button.textContent = "생성하기";
   }
