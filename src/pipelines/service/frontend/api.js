@@ -1,4 +1,10 @@
-const MODEL_CALL_BUDGET_MS = 70_000;
+const MODEL_CALL_BUDGET_MS = {
+  "/api/ads/generate": 900_000,
+  "/api/ads/edit": 360_000,
+  "/api/ads/preview/copy": 180_000,
+};
+const DEFAULT_REQUEST_TIMEOUT_MS = 80_000;
+const INSTAGRAM_PUBLISH_TIMEOUT_MS = 180_000;
 const WEB_RESPONSE_MARGIN_MS = 10_000;
 
 // Retry-After 헤더를 재시도까지 남은 밀리초로 변환합니다.
@@ -14,16 +20,20 @@ export async function request(path, method, payload, example) {
   if (json) headers.set("Content-Type", "application/json");
   if (example) headers.set("X-Onecut-Example", example);
   const callCount = path === "/api/ads/edit" ? (payload?.images?.length || 1) : 1;
+  const modelBudget = MODEL_CALL_BUDGET_MS[path];
+  const timeout = modelBudget ? modelBudget * callCount + WEB_RESPONSE_MARGIN_MS
+    : path === "/api/instagram/publish" ? INSTAGRAM_PUBLISH_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS;
   let response;
   try {
     response = await fetch(path, {
       method, headers, body: json ? JSON.stringify(payload) : payload,
-      signal: AbortSignal.timeout(path === "/api/instagram/publish"
-        ? 180_000 : MODEL_CALL_BUDGET_MS * callCount + WEB_RESPONSE_MARGIN_MS),
+      signal: AbortSignal.timeout(timeout),
     });
   } catch (cause) {
     if (cause.name !== "TimeoutError") throw cause;
-    throw Object.assign(new Error("요청 시간이 초과됐습니다. 다시 시도해 주세요."), { status: 504 });
+    throw Object.assign(new Error("요청 시간이 초과됐습니다. 다시 시도해 주세요."), {
+      status: 504, code: modelBudget ? "GENERATION_TIMEOUT" : undefined,
+    });
   }
   if (response.ok) return response.status === 204 ? null : response.json();
 
