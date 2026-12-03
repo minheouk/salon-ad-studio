@@ -20,6 +20,7 @@ from nailshot.banner import BannerJob
 from nailshot.config import NO_CACHE, TIP_DIR_KO, WEB, UserError
 from nailshot.fake_model import FakeModel
 from nailshot.fingers import finger_ko
+from nailshot.price_text import repeat_price_for_all
 from nailshot.prompt_text import guide_natural_level, guide_orig_ratio, natural_level, orig_ratio
 from nailshot.report import RunReport, run_bind, run_unbind
 from nailshot.scenes import list_scenes, scene_path
@@ -129,23 +130,27 @@ def new_report(model, names, form):
 
 
 def read_prices(model, report, desc):
-    """추가 요청에 적은 가격 -> luna 가 라벨로 (나머지 글만 배경 · 음료에) -> (가격, 나머지 글)"""
+    """추가 요청에 적은 가격 -> luna 가 라벨로 (나머지 글만 배경 · 음료에) -> (가격, 나머지 글, 위치 규칙, 세트 수)"""
     run_bind(report)
     try:
-        prices, rest = model.read_prices(desc)
+        prices, rest, rules, expected_sets = model.read_prices(desc)
     finally:
         run_unbind()
     report.meta["가격"] = ", ".join(prices)
     if prices:
         print(f"  가격 {len(prices)}개: {', '.join(prices)}" + (f" / 나머지 요청: {rest}" if rest else ""))
-    return prices, rest
+    if rules or expected_sets:
+        print(f"  가격 위치 규칙 {len(rules)}개" + (f", 프롬프트 세트 수 {expected_sets}개" if expected_sets else ""))
+    return prices, rest, rules, expected_sets
 
 
 def banner_request(model, report, items, names, form):
     """배너 요청 하나의 설정 (BannerJob.req). 가격을 적으면 세트 나누기가 자동으로 켜져요 (세트를 찾아야 붙일 수 있어요)."""
-    prices, desc = read_prices(model, report, form["desc"])
-    split = form["split_sets"] == "on" or bool(prices)
-    return {"items": items, "names": names, "desc": desc, "prices": prices,
+    prices, desc, rules, expected_sets = read_prices(model, report, form["desc"])
+    split = form["split_sets"] == "on" or bool(prices or rules or expected_sets)
+    return {"items": items, "names": names, "desc": desc, "prices": prices, "price_rules": rules,
+            "expected_sets": expected_sets, "brand": str(form.get("brand") or "").strip(),
+            "repeat_price_for_all": repeat_price_for_all(prices, rules, form["desc"]),
             "level": S.QUALITY_TO_LEVEL[form["quality"] or "normal"], "effort": form["analysis_effort"],
             "length": form["nail_length"], "shape": form["nail_shape"], "split": split,
             "user_dir": user_tip_dir(split, form["tip_dir"])}
@@ -200,7 +205,7 @@ def _add_edit_routes(app, ctx):
                         nail_length: S.NailLength = Form("auto"), nail_shape: S.NailShape = Form("auto")):
         raw, design = read_design(image, model.a.ref_size)
         if len(tip_images) > result_edit.MAX_TIPS:
-            raise UserError(422, "? ???? ?? 5????.", "INVALID_REQUEST")
+            raise UserError(422, f"팁 사진은 최대 {result_edit.MAX_TIPS}장이에요.", "INVALID_REQUEST")
         tips = [read_design(f, model.a.ref_size, saved_tip=True)[1] for f in tip_images]
         form = dict(current_scene_id=current_scene_id, template_id=template_id, used_scene_ids=used_scene_ids,
                     desc=desc, quality=quality, analysis_effort=analysis_effort, nail_length=nail_length, nail_shape=nail_shape)
@@ -218,7 +223,7 @@ def _add_edit_routes(app, ctx):
                        booking_link: str = Form("", max_length=200)):
         max_images = max(1, int(ctx.settings["sheet"]["max_sets"]))
         if not 1 <= len(images) <= max_images:
-            raise UserError(422, f"?? ???? 1~{max_images}??? ??? ???.", "INVALID_REQUEST")
+            raise UserError(422, f"최종 이미지는 1~{max_images}장으로 작성해 주세요.", "INVALID_REQUEST")
         pics = [read_design(f, model.a.ref_size)[1] for f in images]
         return instagram.write_post(model, pics, instagram.shop_profile(brand, instagram_id, business_hours, booking_link), fake=ctx.fake)
 
