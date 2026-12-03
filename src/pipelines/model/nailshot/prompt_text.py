@@ -3,6 +3,7 @@ from nailshot.config import FINGERS
 from nailshot.images import png_bytes
 from nailshot.prompts_image import (
     GUIDE_ORIGINAL_RATIO,
+    GUIDE_ORNAMENT_ORIGINAL_RATIO,
     LOOK_EN,
     NAIL_ART_KEEP_EN,
     ORIGINAL_LOW_EN,
@@ -11,6 +12,7 @@ from nailshot.prompts_image import (
     ORIGINAL_SOURCES_HIGH_EN,
     ORIGINAL_SOURCES_LOW_EN,
     ORIGINAL_SOURCES_MID_EN,
+    ORNAMENT_ORIGINAL_EN,
     PHOTO_REAL_EN,
     POINTED_EN,
     POINTED_THUMB_EN,
@@ -137,6 +139,38 @@ def guide_orig_ratio(settings=None):
     return max(0.0, min(100.0, v)) / 100.0
 
 
+def guide_ornament_orig_ratio(settings=None):
+    """settings.yaml banner.guide_ornament_original_ratio (0~100) -> 0~1. 동그란 사진에서 장식(비즈 · 진주 · 큐빅 · 참 ·
+    캐릭터)이 있는 손가락만 [올린 원본 사진] 을 따르는 비율. guide_orig_ratio 보다 낮으면 그 손가락도 guide_orig_ratio 를 써요."""
+    if not SET_ORIGINAL_REF:
+        return 0.0
+    try:
+        v = float((settings or {}).get("banner", {}).get("guide_ornament_original_ratio",
+                                                         GUIDE_ORNAMENT_ORIGINAL_RATIO * 100))
+    except (TypeError, ValueError):
+        v = GUIDE_ORNAMENT_ORIGINAL_RATIO * 100
+    return max(0.0, min(100.0, v)) / 100.0
+
+
+def guide_finger_ratios(settings, analysis, fingers):
+    """동그란 사진 손가락별 원본 비율 -> (손 전체 비율, {장식 손가락: 비율}). 장식 손가락 비율이 손 전체보다 높을 때만 넣어요."""
+    base = guide_orig_ratio(settings)
+    orn = guide_ornament_orig_ratio(settings)
+    if orn <= base:
+        return base, {}
+    return base, {k: orn for k in tip_ornaments(analysis, fingers)}
+
+
+def ornament_original_text(boost, base, orig_ref):
+    """장식 손가락만 원본을 따르라는 문장. 장식 손가락 비율이 67 이상이고 손 전체가 아직 그 구간이 아닐 때만 (아니면 '')."""
+    hi = sorted(k for k, r in (boost or {}).items() if r >= 0.67)
+    if not hi or base >= 0.67 or not orig_ref:
+        return ""
+    names = [FINGERS[k - 1] for k in hi]
+    who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return ORNAMENT_ORIGINAL_EN.format(fingers=f"The {who} nail" + ("s" if len(names) > 1 else ""), ref=orig_ref)
+
+
 def orig_ratio(settings):
     """settings.yaml banner.original_ratio (0~100) -> 0~1. 레퍼런스 장면을 그릴 때 [올린 원본 사진] 을 따르는 비율
     (나머지 = 동그란 사진). 동그란 사진에는 쓰지 않아요 (guide_orig_ratio)."""
@@ -160,14 +194,16 @@ def original_set_text(n, ratio):
     return body.format(n=n) + rule.format(n=n)
 
 
-def rough_soft(fingers, ratio=None):
+def rough_soft(fingers, ratio=None, boost=None):
     """모델이 다시 그릴 사진에 팁을 얹을 때 손가락마다 진하기 -> {손가락: 진하기} (엄지는 더 흐리게).
-    ratio(원본 비중 0~1)가 클수록 잘라낸 팁을 흐리게 얹어요: 0 -> 그대로(1.0), 100% -> 0.3. 원본을 안 보내면 엄지만."""
+    ratio(원본 비중 0~1)가 클수록 잘라낸 팁을 흐리게 얹어요: 0 -> 그대로(1.0), 100% -> 0.3. 원본을 안 보내면 엄지만.
+    boost = {손가락: 비율} - 장식 손가락은 이 비율로 더 흐리게 (guide_finger_ratios)."""
     r = 0.43 if ratio is None else ratio
-    if not SET_ORIGINAL_REF or r <= 0:
+    boost = boost or {}
+    if not SET_ORIGINAL_REF or (r <= 0 and not boost):
         return thumb_soft(fingers)
-    a = max(0.3, min(1.0, 1.0 - 0.7 * r))
-    sf = {k: a for k in (fingers or [])}
+    alpha = lambda x: max(0.3, min(1.0, 1.0 - 0.7 * x))
+    sf = {k: alpha(max(r, boost.get(k, 0.0))) for k in (fingers or [])}
     for k, v in (thumb_soft(fingers) or {}).items():
         sf[k] = min(sf.get(k, 1.0), v)
     return sf or None

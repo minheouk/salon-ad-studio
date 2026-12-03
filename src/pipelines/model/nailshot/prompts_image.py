@@ -147,6 +147,15 @@ ORIGINAL_SET_EN = (
 
 
 GUIDE_ORIGINAL_RATIO = 0.8    # 동그란 사진: settings.yaml banner.guide_original_ratio 가 없을 때 기본값 (원본 80%)
+GUIDE_ORNAMENT_ORIGINAL_RATIO = 0.7   # 동그란 사진: 장식(비즈 · 진주 · 큐빅 · 참 · 캐릭터) 있는 손가락만 원본 비율 (guide_ornament_original_ratio 기본값)
+ORNAMENT_ORIGINAL_EN = (
+    " ORNAMENT FINGERS FOLLOW THE ORIGINAL PHOTO: {fingers} carry beads, pearls, rhinestones, charms or a raised "
+    "character. For these fingers ONLY, take the whole design - base color, pattern and every ornament with its exact "
+    "shape, size, count, color and position from cuticle to free edge - from that tip in the original photo "
+    "({ref}, counted from the left: 1 thumb ... 5 little finger). Their cut-outs are only a guide for which finger "
+    "it is and which way the nail points; where a cut-out and {ref} disagree for these fingers, follow {ref}. "
+    "Never simplify, merge or swap these ornaments for a different shape (a bow stays the same bow, a character "
+    "stays the same character).")
 
 ORIGINAL_MID_EN = (
     " ORIGINAL TIP SET: image {n} is the ORIGINAL photo of this press-on tip set as the customer uploaded it, with the "

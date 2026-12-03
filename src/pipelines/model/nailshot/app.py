@@ -21,7 +21,7 @@ from nailshot.config import NO_CACHE, TIP_DIR_KO, WEB, UserError
 from nailshot.fake_model import FakeModel
 from nailshot.fingers import finger_ko
 from nailshot.price_text import repeat_price_for_all
-from nailshot.prompt_text import guide_natural_level, guide_orig_ratio, natural_level, orig_ratio
+from nailshot.prompt_text import guide_natural_level, guide_orig_ratio, guide_ornament_orig_ratio, natural_level, orig_ratio
 from nailshot.report import RunReport, run_bind, run_unbind
 from nailshot.scenes import list_scenes, scene_path
 from nailshot.uploads import read_design, read_designs
@@ -125,6 +125,7 @@ def new_report(model, names, form):
                       "장면 원본 비율(original_ratio)": round(orig_ratio(s) * 100),
                       "자연스러움 레벨(natural_level)": round(natural_level(s) * 100),
                       "동그란 사진 원본 비율(guide_original_ratio)": round(guide_orig_ratio(s) * 100),
+                      "동그란 사진 장식 손가락 원본 비율(guide_ornament_original_ratio)": round(guide_ornament_orig_ratio(s) * 100),
                       "동그란 사진 자연스러움(guide_natural_level)": round(guide_natural_level(s) * 100)},
                      krw=model.cost.krw if getattr(model, "cost", None) else 0)
 
