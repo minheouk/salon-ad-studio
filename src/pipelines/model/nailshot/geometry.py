@@ -1,15 +1,13 @@
-"""손톱 자리(geo: 손톱 끝 · 뿌리 · 폭 · 상자) 계산과 그 방향을 이미지 모델에 알려 주는 글."""
-import math
-
-import cv2
-import numpy as np
-
+"""손톱 자리(끝 · 뿌리 · 상자) 계산과 방향 문장."""
 from nailshot.config import FINGERS
 from nailshot.prompts_image import ORIENT_LAID_EN, ORIENT_RELATIVE_EN
 
 
 def geo_redirect(g, W, H, new_base, new_dir):
     """손톱 자리 g 를 큐티클 new_base(픽셀) · 방향 new_dir 로 옮겨요 (길이 · 폭 그대로, 상자도 같이 돌리고 옮겨요)."""
+    import math
+
+    import numpy as np
     b = np.array([g["base"][0] * W, g["base"][1] * H])
     tp = np.array([g["tip"][0] * W, g["tip"][1] * H])
     L = float(np.hypot(*(tp - b)))
@@ -32,30 +30,43 @@ def geo_redirect(g, W, H, new_base, new_dir):
 
 def _dir_word(dx, dy):
     """픽셀 방향 (dx, dy, y 는 아래로 +) -> 'LEFT', 'UP-RIGHT' 같은 사진 기준 방향."""
+    import math
     a = math.degrees(math.atan2(-dy, dx)) % 360
     return ("RIGHT", "UP-RIGHT", "UP", "UP-LEFT", "LEFT", "DOWN-LEFT", "DOWN", "DOWN-RIGHT")[int((a + 22.5) // 45) % 8]
 
 
-def orient_text(geos, fingers, W, H, tip_names=None, laid=True):
+def _orient_finger(k, g, W, H, tip_names, preturned):
+    """손가락 하나의 손톱 방향 문장 (손톱 자리가 없으면 None)."""
+    if not g:
+        return None
+    dx, dy = (g["tip"][0] - g["base"][0]) * W, (g["tip"][1] - g["base"][1]) * H
+    if abs(dx) + abs(dy) < 1:
+        return None
+    name = (tip_names or {}).get(k, "its tip")
+    if preturned:
+        return f"{FINGERS[k - 1]}: its fingertip end points {_dir_word(dx, dy)} in image 1, and {name} is already turned that way"
+    return (f"{FINGERS[k - 1]}: its fingertip end points {_dir_word(dx, dy)} in image 1, so the TOP of "
+            f"{name} points {_dir_word(dx, dy)}")
+
+
+def orient_text(geos, fingers, W, H, tip_names=None, laid=True, preturned=False):
     """프롬프트용: 손가락마다 손톱이 사진에서 어느 쪽을 향하는지 (뿌리 -> 끝) + 캐릭터 · 글자를 그 방향으로 눕히라는 규칙.
     geos: [{손가락 번호: {"tip", "base", ...}}] (손마다), W, H = 그 사진(이미지 1)의 픽셀 크기.
     tip_names: {손가락 번호: '이미지 N'} - 팁 사진 이름 (없으면 'its tip')."""
     parts = []
     for hi, geo in enumerate(geos or []):
-        seen = []
-        for k in fingers:
-            g = (geo or {}).get(k)
-            if not g:
-                continue
-            dx, dy = (g["tip"][0] - g["base"][0]) * W, (g["tip"][1] - g["base"][1]) * H
-            if abs(dx) + abs(dy) < 1:
-                continue
-            seen.append(f"{FINGERS[k - 1]}: its fingertip end points {_dir_word(dx, dy)} in image 1, so the TOP of "
-                        f"{(tip_names or {}).get(k, 'its tip')} points {_dir_word(dx, dy)}")
+        seen = [x for x in (_orient_finger(k, (geo or {}).get(k), W, H, tip_names, preturned) for k in fingers) if x]
         if seen:
             parts.append((f"hand {hi + 1}: " if len(geos) > 1 else "") + "; ".join(seen))
     if not parts:
         return ""
+    if preturned:
+        return (" DIRECTION OF EACH DESIGN (measured from image 1): " + " | ".join(parts) + ". The per-finger tip "
+                "images are ALREADY rotated to match their nail in image 1: copy each design onto its nail in exactly the "
+                "orientation you see it - what lies toward the free edge in the tip image lies toward that nail's "
+                "fingertip end, what lies toward the cuticle stays at the cuticle (e.g. a pattern only near the free "
+                "edge stays at the fingertip end, never at the cuticle). Do NOT rotate, flip or turn any design or "
+                "character upright again - only scale and curve it with the nail." + ORIENT_RELATIVE_EN)
     return (" DIRECTION OF EACH DESIGN (measured from image 1): " + " | ".join(parts) + ". Turn each whole tip "
             "design WITH its nail - including every character, animal face, letter, bow and motif on it: what is at the "
             "top of the tip image goes to the fingertip end, so on a nail pointing LEFT a cat face lies on its side "
@@ -112,6 +123,7 @@ def box_px(g, W, H, grow=1.0, widen=1.0, base_inset=0.0, full=False):
     """상자 꼭짓점 (픽셀) [뿌리쪽1, 뿌리쪽2, 끝쪽2, 끝쪽1]. grow = 가운데 기준 폭 · 길이 확대,
     widen = 폭만 확대, base_inset = 뿌리쪽 변을 끝쪽으로 이만큼(길이 비율) 당겨요.
     full = 일부만 보이는 손톱이면 가려진 쪽(hidden_side)으로 넓힌 '손톱 전체' 상자."""
+    import numpy as np
     P = np.array([(x * W, y * H) for x, y in g["box"]["corners"]], np.float64)
     if full and box_part(g):
         v = g["box"]["visible"]
@@ -133,20 +145,11 @@ def box_px(g, W, H, grow=1.0, widen=1.0, base_inset=0.0, full=False):
     return P
 
 
-def _visible_part(g, W, H, grow, pts):
-    """일부만 보이는 손톱: 손톱 전체 윤곽 중 보이는 상자 안만"""
-    V = box_px(g, W, H, grow).astype(np.float32)
-    try:
-        area, cut = cv2.intersectConvexConvex(cv2.convexHull(np.float32(pts)), cv2.convexHull(V))
-        if area > 1 and cut is not None and len(cut) >= 3:
-            return [(float(x), float(y)) for x, y in cut.reshape(-1, 2)]
-    except cv2.error:
-        pass
-    return [(float(x), float(y)) for x, y in V]
-
-
 def box_outline(g, W, H, grow=1.0, n=10):
     """상자 안 손톱 윤곽 (픽셀 다각형) - 상자 꼭짓점대로 원근 · 기울기, 끝 · 뿌리 둥글기 반영 (편집기 미리보기와 같은 모양)."""
+    import math
+
+    import numpy as np
     P = box_px(g, W, H, grow, full=True)
     wpx = float(np.hypot(*((P[0] + P[3]) / 2 - (P[1] + P[2]) / 2))) or 1.0
     lpx = float(np.hypot(*((P[3] + P[2]) / 2 - (P[0] + P[1]) / 2))) or 1.0
@@ -172,7 +175,23 @@ def box_outline(g, W, H, grow=1.0, n=10):
             th = a0 + (a1 - a0) * i / n
             q = at(cs + rs * math.cos(th), cv_ + rv * math.sin(th))
             pts.append((float(q[0]), float(q[1])))
-    return _visible_part(g, W, H, grow, pts) if box_part(g) else pts
+    if box_part(g):          # 일부만 보이면: 손톱 전체 윤곽 중 보이는 상자 안만
+        return _visible_outline(pts, box_px(g, W, H, grow))
+    return pts
+
+
+def _visible_outline(pts, V):
+    """손톱 전체 윤곽 pts 중 보이는 상자 V 안만 (못 구하면 상자 그대로)."""
+    import cv2
+    import numpy as np
+    V = V.astype(np.float32)
+    try:
+        area, cut = cv2.intersectConvexConvex(cv2.convexHull(np.float32(pts)), cv2.convexHull(V))
+        if area > 1 and cut is not None and len(cut) >= 3:
+            return [(float(x), float(y)) for x, y in cut.reshape(-1, 2)]
+    except cv2.error:
+        pass
+    return [(float(x), float(y)) for x, y in V]
 
 
 def geo_outline(g, W, H, grow=1.0):
@@ -214,6 +233,7 @@ def box_text(g):
 def nail_outline(tip, base, w, grow=1.0, n=32):
     """손톱 끝 점 · 뿌리 점 · 폭 (픽셀) -> 손톱 모양 다각형 (끝 쪽은 좁아지고 뿌리 쪽은 둥근 아몬드형).
     grow: 폭 · 길이를 이만큼 키워요 (원래 손톱을 넉넉히 덮을 때)."""
+    import math
     (tx, ty), (bx, by) = tip, base
     L = math.hypot(tx - bx, ty - by) or 1.0
     ux, uy = (tx - bx) / L, (ty - by) / L

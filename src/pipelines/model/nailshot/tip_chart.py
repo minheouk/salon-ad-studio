@@ -1,3 +1,4 @@
+"""팁 배정표 그림."""
 from nailshot.config import FINGER_LABELS_EN, FINGER_LABELS_KO
 from nailshot.images import _label_font
 from nailshot.paste import tip_flat
