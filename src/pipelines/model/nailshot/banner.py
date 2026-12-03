@@ -18,9 +18,9 @@ from PIL import Image, ImageOps
 
 from nailshot.config import FINGER_LABELS_KO, TIP_DIR_KO, UserError
 from nailshot.images import clean_set_photo
-from nailshot.price_sheet import price_sheet
+from nailshot.price_sheet import assign_set_prices, price_sheet
 from nailshot.prompt_text import character_dir_hints, tip_zone_hints
-from nailshot.report import run_bind, run_unbind
+from nailshot.report import RunReport, run_bind, run_unbind
 from nailshot.scenes import list_scenes, scene_path
 from nailshot.sheet import (
     SET_UPRIGHT,
@@ -92,14 +92,21 @@ def _add(v):
 class BannerJob:
     """요청 하나. start() 로 뒤에서 돌리고 events() 로 SSE 를 내보내요."""
 
-    def __init__(self, model, req, encode_result, design_out, show_cost, report):
+    def __init__(self, model, req, encode_result, design_out, show_cost, report=None):
         self.model = model
-        self.req = req              # dict: items, names, desc, prices, level, effort, length, shape, split, user_dir
+        # req: items, desc, prices, level, effort, length, shape, split, user_dir
+        #      (+ 있으면) names, price_rules, expected_sets, brand, repeat_price_for_all
+        self.req = req
+        self.req.setdefault("names", [])
+        self.req.setdefault("user_dir", "")
         self.encode_result = encode_result
         self.design_out = design_out
         self.show_cost = show_cost
-        self.report = report        # 실험 보고서 (RunReport)
+        # 실험 보고서 (RunReport). 안 넘기면(서빙 API 등) 메모리에만 두고 저장 · 자동 평가(luna 심사 비용)는 안 해요
+        self.evaluate = report is not None
+        self.report = report if report is not None else RunReport({})
         self.q = queue.Queue()
+        self.cancel_event = threading.Event()
         self.totals = {"ok": 0, "failed": 0, "usd": 0.0, "priced": True}
         self.lock = threading.Lock()
         self.tip_cache, self.tip_lock = {}, threading.Lock()
@@ -110,7 +117,13 @@ class BannerJob:
 
     # ------------------------------------------------------------------ 공통
     def put(self, kind, obj):
+        if self.cancel_event.is_set():
+            return
         self.q.put((kind, obj.model_dump()))
+
+    def check_cancelled(self):
+        if self.cancel_event.is_set():
+            raise InterruptedError("generation cancelled")
 
     def add_cost(self, usd):
         with self.lock:
@@ -204,7 +217,7 @@ class BannerJob:
         if ac.get("seen"):
             self.report.add_fingers(i, ac["seen"], len(tips))
             return
-        if not hasattr(self.model, "judge_fingers"):
+        if not self.evaluate or not hasattr(self.model, "judge_fingers"):
             return
         try:
             self.report.add_fingers(i, self.model.judge_fingers(img, tips), len(tips))
@@ -236,28 +249,31 @@ class BannerJob:
         return img, tip_imgs, info
 
     # ------------------------------------------------------------------ ⓪ 세트 나누기
-    def find_sets(self, n, img):
+    def find_sets(self, n, img, expected_sets=0):
+        self.check_cancelled()
         try:
-            sets, cost = self.model.split_sheet(img)
+            sets, cost = self.model.split_sheet(img, expected_sets=expected_sets)
+            self.check_cancelled()
         except UserError:
             raise
         except Exception as e:
             print("세트 나누기 오류:", repr(e))
             return []
         self.add_cost(cost.get("usd"))
-        if sets and hasattr(self.model, "judge_detection"):       # 자동 평가 ①: 팁 찾기 F1 (luna 심사)
+        if sets and self.evaluate and hasattr(self.model, "judge_detection"):   # 자동 평가 ①: 팁 찾기 F1 (luna 심사)
             names = self.req["names"]
             self.report.add_detect(names[n] if n < len(names) else n + 1, self.model.judge_detection(img, sets))
         return sets
 
-    def straighten(self, n, raw, full, sets, turn):
+    def straighten(self, n, raw, full, sets, turn, expected_sets=0):
         """① 올린 원본을 통째로 돌려 Y축을 위아래로 똑바로 ② 돌린 사진에서 세트를 다시 찾아요 -> (사진, 세트)"""
         force = bool(self.req["user_dir"])
         try:
             full_up = rotate_keep(open_upload(raw, 2560), turn)[0]
             full_up.thumbnail((1536, 1536))
             print(f"  [회전 보정] {n + 1}번 사진을 {turn:.1f}도 돌렸어요 -> 돌린 사진에서 세트를 다시 찾아요")
-            sets2, cost2 = self.model.split_sheet(full_up)
+            sets2, cost2 = self.model.split_sheet(full_up, expected_sets=expected_sets)
+            self.check_cancelled()
             self.add_cost(cost2.get("usd"))
             if sets2:
                 return full_up, sets2
@@ -268,13 +284,13 @@ class BannerJob:
         full_up, sets_up, _ = straighten_sheet(full, sets, force=force)    # 다시 못 찾으면 처음 위치를 옮겨 써요
         return full_up, sets_up
 
-    def add_price_sheet(self, n, raw, turn, priced, found):
-        """원본 사진(큰 크기)에 세트마다 가격 라벨"""
+    def add_price_sheet(self, n, raw, turn, priced, found, layout_sets=None):
+        """원본 사진(큰 크기)에 매장 이름 + 세트마다 가격 배지. layout_sets = 이 사진의 모든 세트 (배지 자리 계산용)"""
         try:
             big = open_upload(raw, 2560)
             if turn:                             # 세트 위치가 회전 보정한 사진 기준이에요
                 big, _ = rotate_keep(big, turn)
-            ps = price_sheet(big, priced)
+            ps = price_sheet(big, priced, self.req.get("brand", ""), layout_sets=layout_sets)
             self.put("price_sheet", S.BannerPriceSheetEvent(source=n, image=data_url(ps, 92),
                                                             prices=[p for _, p in priced], sets=found))
             print(f"  가격표: {n + 1}번 사진 {len(priced)}세트 ({', '.join(p for _, p in priced)})")
@@ -292,10 +308,10 @@ class BannerJob:
             print(f"  ! 고해상도 원본 준비 실패: {e!r}")
             return None
 
-    def turned_sets(self, n, raw, full, sets):
+    def turned_sets(self, n, raw, full, sets, expected=0):
         """회전 보정 -> (돌린 사진에서 찾은 세트, 돌린 사진, 고해상도 원본, 각도)"""
         turn = sheet_turn(full, sets, force=bool(self.req["user_dir"])) if sets else 0.0
-        full_up, sets_up = self.straighten(n, raw, full, sets, turn) if turn else (full, sets)
+        full_up, sets_up = self.straighten(n, raw, full, sets, turn, expected) if turn else (full, sets)
         hi_src = self.hi_source(raw, turn) if sets else None
         return sets_up, full_up, hi_src, turn
 
@@ -304,16 +320,30 @@ class BannerJob:
         skip_incomplete = self.model.a.settings["sheet"]["skip_incomplete"]
         out = []
         for st in sets_reading_order(sets_up):
+            self.check_cancelled()
             crop = set_crop(full_up, st) if st.get("complete", True) or not skip_incomplete else None
             if crop is not None:
                 out.append((st, crop))
         return out
 
-    def set_items(self, n, pairs, prices, hi_src):
-        """[(세트, 잘라낸 사진)] + 가격(앞에서부터 꺼내 써요) -> 만들 사진 목록, 설명, 가격 붙은 세트"""
+    @staticmethod
+    def check_set_count(expected, found):
+        """프롬프트에 적은 세트 수와 다르면 멈춰요 (가격이 엉뚱한 세트에 붙지 않게)"""
+        if expected and found != expected:
+            raise UserError(422, f"세트를 {found}개로 인식했지만 프롬프트에 적은 세트 수는 {expected}개예요. "
+                            "가격을 잘못 배정하지 않도록 생성을 멈췄습니다. 세트 수를 확인해 다시 시도해 주세요.",
+                            "INVALID_REQUEST")
+
+    def base_prices(self, n_sets, prices):
+        """순서대로 적은 가격을 세트 수만큼 꺼내요 ('모든 세트 같은 가격'이면 첫 가격을 모두에)"""
+        if self.req.get("repeat_price_for_all") and prices:
+            return [prices[0]] * n_sets
+        return [prices.pop(0) if prices else None for _ in range(n_sets)]
+
+    def set_items(self, n, pairs, set_prices, hi_src):
+        """[(세트, 잘라낸 사진)] + 세트마다 가격 -> 만들 사진 목록, 설명, 가격 붙은 세트"""
         out, info, priced = [], [], []
-        for st, crop in pairs:
-            price = prices.pop(0) if prices else None
+        for (st, crop), price in zip(pairs, set_prices):
             if price:
                 priced.append((st, price))           # 가격 라벨은 회전 보정한 사진 위에
             cr = crop.copy()
@@ -325,12 +355,18 @@ class BannerJob:
 
     def split_photo(self, n, raw, d, prices):
         """사진 1장 -> [(png, 세트 사진, hints)], [(n, 설명)]. prices 는 앞에서부터 꺼내 써요."""
+        self.check_cancelled()
         full = open_upload(raw, 1536)
-        sets = self.find_sets(n, full)
-        sets_up, full_up, hi_src, turn = self.turned_sets(n, raw, full, sets)
-        out, info, priced = self.set_items(n, self.usable_sets(full_up, sets_up), prices, hi_src)
+        expected = self.req.get("expected_sets", 0) if len(self.req["items"]) == 1 else 0
+        sets = self.find_sets(n, full, expected)
+        sets_up, full_up, hi_src, turn = self.turned_sets(n, raw, full, sets, expected)
+        self.check_set_count(expected, len(sets_up))
+        pairs = self.usable_sets(full_up, sets_up)
+        layout = [st for st, _ in pairs]        # 위치 규칙(왼쪽 · 오른쪽 · 행 · 열 · 세트 번호)으로 세트마다 가격
+        _, set_prices = assign_set_prices(layout, self.base_prices(len(pairs), prices), self.req.get("price_rules"))
+        out, info, priced = self.set_items(n, pairs, set_prices, hi_src)
         if priced:
-            self.add_price_sheet(n, raw, turn, priced, len(out))
+            self.add_price_sheet(n, raw, turn, priced, len(out), layout_sets=layout)
         if not out:       # 세트 사진이 아니면 사진 전체를 1개로
             out.append((raw, d, False))
             info.append((n, f"{n + 1}번 사진 (세트를 찾지 못해 사진 전체)"))
@@ -341,10 +377,11 @@ class BannerJob:
         prices = list(self.req["prices"])
         out, info = [], []
         for n, (raw, d) in enumerate(self.req["items"]):
+            self.check_cancelled()
             o, i = self.split_photo(n, raw, d, prices)
             out += o
             info += i
-        if prices:
+        if prices and not self.req.get("repeat_price_for_all"):
             print(f"  ! 가격 {len(self.req['prices'])}개 중 {len(prices)}개는 붙일 세트가 없어서 뺐어요")
         max_sets = self.model.a.settings["sheet"]["max_sets"]
         dropped = max(0, len(out) - max_sets)
@@ -427,7 +464,7 @@ class BannerJob:
         t1 = time.time()
         try:
             tl = self.get_tips(w[1], w[2])
-            if tl and hasattr(self.model, "judge_crops"):     # 자동 평가 ②: 팁 오리기 IoU (luna 심사)
+            if tl and self.evaluate and hasattr(self.model, "judge_crops"):   # 자동 평가 ②: 팁 오리기 IoU (luna 심사)
                 self.report.add_crops(i, self.model.judge_crops(tl))
         except Exception as e:
             print(f"  [경고] 팁 자르기 · 평가 실패: {e!r}")
@@ -506,7 +543,8 @@ class BannerJob:
     def start(self):
         threading.Thread(target=self.run_all_report, daemon=True).start()
 
-    def events(self):
+    def events(self, request=None):
+        """SSE 이벤트. request 는 예전 호출 형식(job.events(request))과 맞추려고 받기만 해요"""
         yield ": start\n\n"
         while True:
             try:
