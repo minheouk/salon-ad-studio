@@ -205,6 +205,35 @@
   .edit-recommend-fill { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width .25s ease; }
   .edit-recommend-track.running::after { content: ""; position: absolute; inset: 0 auto 0 -35%; width: 35%; background: rgba(255,255,255,.62); animation: recommend-sweep 1.1s ease-in-out infinite; }
   @keyframes recommend-sweep { to { left: 100%; } }
+  .tipdir { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+  .tipdir .lbl { font-weight: 700; margin-bottom: 8px; }
+  .tipdir .lbl small { color: var(--muted); font-weight: 400; margin-left: 4px; }
+  .tipdir .dirs { display: grid; grid-template-columns: 1fr; gap: 6px; }
+  .tipdir .dirs:empty { display: none; }
+  /* 사진을 올리면 위 체크 박스는 사진 위, 아래 체크 박스는 사진 아래에 놓여요 */
+  .thumbcol { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; }
+  .thumbcol .thumb { aspect-ratio: auto; background: #f3eef4; }
+  .thumbcol .thumb img { height: auto; max-height: 420px; object-fit: contain; }
+  .thumbcol .dirlbl { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer; font-size: 13px; background: #fff; }
+  .thumbcol.need .dirlbl { border-color: var(--bad); }
+  .thumbcol .dirlbl:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+  .thumbcol .dirlbl input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); flex: none; }
+  .thumbcol .dirlbl b { font-size: 17px; line-height: 1; width: 18px; text-align: center; }
+  .thumbcol .dirlbl small { color: var(--muted); font-weight: 400; }
+  .tipdir .dirs label { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer; }
+  .tipdir .dirs label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+  .tipdir .dirs input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); flex: none; }
+  .tipdir .dirs b { font-size: 17px; line-height: 1; width: 18px; text-align: center; }
+  .tipdir .dirs small { color: var(--muted); font-weight: 400; }
+  .tipdir .must { margin-top: 8px; color: var(--bad); font-weight: 700; }
+  .tipdir.need { border-color: var(--bad); }
+  .tipdir .hint { margin-top: 8px; }
+  .thumb .dirmark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 40px; height: 40px; border-radius: 50%;
+    background: rgba(214, 51, 108, .92); color: #fff; font-size: 24px; font-weight: 700; display: grid; place-items: center;
+    box-shadow: 0 2px 8px rgba(0,0,0,.25); pointer-events: none; }
+  .edit-conversation { display: grid; gap: .5rem; margin: 0 0 .75rem; padding: 0; list-style: none; }
+  .edit-conversation li { padding: .5rem .75rem; border-radius: 10px; background: var(--accent-soft); overflow-wrap: anywhere; white-space: pre-wrap; }
+  .edit-conversation li:nth-child(even) { background: #fff; }
 </style>
 </head>
 <body>
@@ -224,6 +253,16 @@
     <div class="hint">인스타 캡처, 손 사진 등 아무 네일 사진이나 괜찮아요. 끌어다 놓기 · 붙여넣기(Ctrl+V)도 돼요. 사진은 1장만 올릴 수 있어요 (새로 올리면 바뀌어요). JPG/PNG/WebP, 10MB 이하.</div>
     <label class="splitopt"><input type="checkbox" id="splitSets">
       <span><b>팁 모음 사진 · 세트 나누기</b><small>트레이/홀더 하나를 세트 하나로 찾아 세트마다 1장씩 만들어요. 최대 <span id="maxSets">12</span>장.</small></span></label>
+    <div class="tipdir" id="tipDirBox" hidden>
+      <div class="lbl">손톱 끝(팁) 방향 <span style="color:var(--bad)">*필수</span><small>올린 사진에서 팁의 손톱 끝(손가락 끝 쪽, 큐티클 반대쪽)이 어디를 향하나요?</small></div>
+      <div class="dirs" id="tipDirs" aria-label="손톱 끝 방향 (둘 중 하나 필수)">
+        <label id="dirUpLbl"><input type="checkbox" name="tipdir" value="up"><b>↑</b>위<small>손톱 끝이 사진 위쪽, 뿌리(큐티클)가 아래쪽</small></label>
+        <label id="dirDownLbl"><input type="checkbox" name="tipdir" value="down"><b>↓</b>아래<small>손톱 끝이 사진 아래쪽, 뿌리(큐티클)가 위쪽</small></label>
+      </div>
+      <div class="must" id="tipDirMust">위 · 아래 중 하나를 반드시 체크해 주세요. 체크해야 만들 수 있어요.</div>
+      <div class="hint" id="tipDirHint"></div>
+    </div>
+
 
     <label class="field">매장명
       <input id="brand" maxlength="30" placeholder="예) Mimi nail">
@@ -237,11 +276,10 @@
     <label class="field">예약 링크
       <input id="bookingLink" type="url" maxlength="200" placeholder="예) https://booking.example.com">
     </label>
-    <label class="field">프롬프트 · 가격
-      <textarea id="desc" maxlength="300" placeholder="예) 총 10세트. 왼쪽 열 3만원, 오른쪽 열 5만원"></textarea>
+    <label class="field">추가 요청 · 가격
+      <textarea id="desc" maxlength="300" placeholder="예) 따뜻한 조명으로, 가격은 3만원, 5만원"></textarea>
     </label>
-    <div class="hint">가격표 사진 안에는 매장명과 세트별 가격만 표시됩니다. 매장명·인스타그램 ID·영업시간·예약 링크는 최종 이미지 전체로 게시물을 만들 때 반영됩니다.</div>
-    <div class="hint">프롬프트에 “총 10세트”처럼 세트 수를 쓸 수 있고, 위치별 가격은 “왼쪽 열 3만원, 오른쪽 열 5만원”처럼 입력하세요. 세트 수나 가격을 적으면 세트 나누기가 자동으로 켜집니다. 순서대로 가격만 나열하면 위에서 아래·같은 줄은 왼쪽에서 오른쪽 순서로 배정합니다.</div>
+    <div class="hint">매장 정보는 최종 이미지로 게시글을 만들 때 반영됩니다. 세트별 가격을 넣으려면 세트 나누기를 켜고 가격을 순서대로 적어 주세요.</div>
 
     <div class="speed">
       <label><input type="radio" name="quality" value="fast"> 빠르게 <small>(저렴)</small></label>
@@ -370,7 +408,7 @@
 
 <div class="edit-chat" id="editChat" hidden role="dialog" aria-modal="true" aria-labelledby="editTitle">
   <section class="edit-panel">
-    <header class="edit-head"><h2 id="editTitle">결과 슬라이드 · 프롬프트 수정</h2><button class="btn" id="editClose" type="button">닫기</button></header>
+    <header class="edit-head"><h2 id="editTitle">이미지 수정 채팅</h2><button class="btn" id="editClose" type="button">닫기</button></header>
     <div class="edit-slide-nav"><button class="btn" id="editPrev" type="button">‹ 이전 이미지</button><span id="editSlideCount">1 / 1</span><button class="btn" id="editNext" type="button">다음 이미지 ›</button></div>
     <div class="edit-log" id="editLog"></div>
     <div class="edit-thumbs" id="editThumbs" aria-label="결과 이미지 슬라이드"></div>
@@ -381,8 +419,8 @@
     </div>
     <p class="edit-note">원본·다른 템플릿 결과·프롬프트 수정 결과를 브라우저에 저장합니다. 이전 버전을 다시 선택하거나, 마음에 드는 버전을 최종 이미지로 지정할 수 있어요.</p>
     <p class="edit-note">화살표나 아래 미리보기로 이미지를 넘겨 비교하세요. 보고 있는 이미지를 기준으로 프롬프트 수정을 요청할 수 있습니다.</p>
-    <p class="edit-note">원하는 변경 사항을 적어 주세요. 요청하지 않은 부분은 유지하도록 전달합니다.</p>
-    <form class="edit-compose" id="editForm"><textarea id="editPrompt" maxlength="2000" placeholder="예: 배경을 연한 분홍색으로 바꾸고 네일 디자인은 유지해줘" required></textarea><button class="btn primary" id="editSend" type="submit">수정 요청</button></form>
+    <p class="edit-note">이미지에 넣을 문구나 바꿀 부분을 입력하세요.</p>
+    <form class="edit-compose" id="editForm"><textarea id="editPrompt" maxlength="2000" placeholder="예: 상단에 “12월 이달의 네일”을 넣어줘" required></textarea><button class="btn primary" id="editSend" type="submit">수정 요청</button></form>
   </section>
 </div>
 
@@ -414,8 +452,28 @@ const remember = ['effA', 'effP', 'nailLength', 'nailShape', 'pose', 'applyMode'
 const MODE_KO = { mask: '마스크', free: '마스크 없이', direct: '배너에서 한 번에', scene: '장면 사진' };
 let HEALTH = {};
 const splitOn = () => $('splitSets').checked;
+const DIR_ARROW = { up: '↑', down: '↓' };
+const DIR_KO = { up: '위', down: '아래' };
+const tipDir = () => (document.querySelector('input[name=tipdir]:checked') || {}).value || '';
+const needTipDir = () => splitOn() && !tipDir();      // 세트 나누기를 켰는데 위/아래를 안 골랐어요
+function syncTipDir() {
+  $('tipDirBox').hidden = !splitOn();
+  const v = tipDir();
+  $('tipDirBox').classList.toggle('need', !v);
+  $('tipDirMust').hidden = !!v;
+  $('tipDirHint').textContent = !v
+    ? '손톱 끝 방향은 AI가 판단하지 않아요. 고른 방향을 기준으로 엄지 → 새끼를 나눠요.'
+    : `사진의 팁을 세로로 똑바로 세우고 세트 번호(위 줄부터, 왼쪽부터)를 매긴 뒤, ${v === 'down' ? '세트마다 위아래 거울 뒤집기를 해서 ' : ''}손톱 끝 = 위, 뿌리 = 아래로 두고 왼쪽부터 엄지 → 검지 → 중지 → 약지 → 새끼로 나눠요. AI 방향 판단은 쓰지 않아요.`;
+}
+(() => {      // 체크 박스 2개 중 하나만 (하나를 체크하면 다른 쪽은 풀려요). 자동은 없어요 - 사진마다 직접 골라요
+  document.querySelectorAll('input[name=tipdir]').forEach(el => el.addEventListener('change', () => {
+    if (el.checked) document.querySelectorAll('input[name=tipdir]').forEach(o => { if (o !== el) o.checked = false; });
+    syncTipDir(); renderUploads();
+  }));
+})();
 $('splitSets').checked = localStorage.getItem('nailshot.splitSets') !== '0';      // 기본 켜짐
-$('splitSets').addEventListener('change', () => { localStorage.setItem('nailshot.splitSets', splitOn() ? '1' : '0'); renderUploads(); });
+$('splitSets').addEventListener('change', () => { localStorage.setItem('nailshot.splitSets', splitOn() ? '1' : '0'); syncTipDir(); renderUploads(); });
+syncTipDir();
 // 이 화면은 '장면 사진' 방식만 써요 (nailhand 사진에 세트를 입히고 배경 · 음료 색만 바꿈, 배너 · 상호명 없음)
 const effMode = () => 'scene';
 const effSceneBanner = () => false;
@@ -464,23 +522,41 @@ function addFiles(list) {
       files.forEach(f => URL.revokeObjectURL(f.url)); files = [];
     }
   }
+  let added = false;
   for (const f of list) {
     if (files.length >= MAX) { setErr(`사진은 최대 ${MAX}장까지 올릴 수 있어요.`); break; }
     if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { setErr('JPG, PNG, WebP 이미지만 올릴 수 있어요.'); continue; }
     if (f.size > 10 * 1024 * 1024) { setErr(`${f.name}: 10MB 이하 사진을 올려 주세요.`); continue; }
     files.push({ file: f, url: URL.createObjectURL(f) });
+    added = true;
+  }
+  if (added) {          // 새 사진마다 손톱 끝 방향을 다시 고르게 해요 (앞 사진의 '아래'가 그대로 남아 거꾸로 만드는 일이 있었어요)
+    document.querySelectorAll('input[name=tipdir]').forEach(o => { o.checked = false; });
+    syncTipDir();
   }
   renderUploads();
 }
 function renderUploads() {
-  const box = $('uploads'); box.innerHTML = '';
+  const box = $('uploads');
+  const upL = $('dirUpLbl'), downL = $('dirDownLbl');
+  upL.classList.remove('dirlbl'); downL.classList.remove('dirlbl');
+  $('tipDirs').append(upL, downL);      // 기본 자리(방향 상자)로 되돌려 놓고 다시 배치해요
+  box.innerHTML = '';
+  const aroundPhoto = splitOn() && files.length > 0;      // 사진이 있으면: 위 체크 = 사진 위, 아래 체크 = 사진 아래
   files.forEach((f, i) => {
     const d = document.createElement('div'); d.className = 'thumb';
+    const dv = splitOn() ? tipDir() : 'auto';
     d.innerHTML = `<img src="${f.url}" alt="${i + 1}번 사진"><span class="no">${i + 1}</span>`
+      + (DIR_ARROW[dv] ? `<span class="dirmark" title="손톱 끝 = ${DIR_KO[dv]}">${DIR_ARROW[dv]}</span>` : '')
       + `<button class="rm" type="button" title="빼기" aria-label="${i + 1}번 사진 빼기">✕</button>`;
     if (MAX === 1) { d.title = '눌러서 다른 사진으로 바꾸기'; d.style.cursor = 'pointer'; d.querySelector('img').onclick = () => { if (!busy) $('file').click(); }; }
     d.querySelector('.rm').onclick = () => { if (busy) return; URL.revokeObjectURL(f.url); files.splice(i, 1); renderUploads(); };
-    box.appendChild(d);
+    if (aroundPhoto && i === 0) {
+      const col = document.createElement('div'); col.className = 'thumbcol' + (tipDir() ? '' : ' need');
+      upL.classList.add('dirlbl'); downL.classList.add('dirlbl');
+      col.append(upL, d, downL);
+      box.appendChild(col);
+    } else box.appendChild(d);
   });
   if (files.length < MAX) {
     const a = document.createElement('div'); a.className = 'add'; a.tabIndex = 0; a.setAttribute('role', 'button');
@@ -491,7 +567,7 @@ function renderUploads() {
   }
   $('countText').textContent = `${files.length} / ${MAX}장`;
   $('file').multiple = MAX > 1;
-  $('go').disabled = busy || !files.length;
+  $('go').disabled = busy || !files.length || needTipDir();
   $('cancelRun').hidden = !busy;
   $('cancelRun').disabled = stoppingRun;
   $('cancelRun').textContent = stoppingRun ? '중지 요청 중...' : '생성 중지';
@@ -535,7 +611,7 @@ function itemCard(it) {
       <a class="btn" data-k="dlNail" download>네일 손 사진 다운로드</a>
       <button class="btn recommend" type="button" data-k="recommend" hidden>다른 이미지 추천</button>
       <button class="btn final-pick" type="button" data-k="finalPick" hidden>마음에 드는 이미지로 선택</button>
-      <button class="btn" type="button" data-k="edit" hidden>슬라이드 보기 · 프롬프트 수정</button>
+      <button class="btn" type="button" data-k="edit" hidden>채팅으로 이미지 수정</button>
     </div>`;
   const q = k => el.querySelector(`[data-k="${k}"]`);
   it.el = el; it.q = q;
@@ -698,7 +774,12 @@ function applyEditVersion(index) {
   });
   editTarget.q('dl').href = version.url;
   editTarget.q('dl').download = bannerName(editTarget);
-  if (imageChanged) markSocialPostStale();
+  if (imageChanged) {
+    editTarget.isFavorite = false;
+    editTarget.favoriteVersion = null;
+    markSocialPostStale();
+    updateProgress();
+  }
   if (editTarget.q) {
     editTarget.q('finalPick').hidden = false;
     editTarget.q('recommend').hidden = !editTarget.tipImages?.length;
@@ -724,13 +805,23 @@ function renderEditVersions() {
   const title = document.createElement('b'); title.textContent = titleText;
   const marker = document.createElement('span'); marker.textContent = editViewed === editTarget.editSelected ? '결과에 적용됨' : '';
   head.append(title, marker); entry.append(head);
-  if (version.prompt) {
-    const request = document.createElement('p'); request.className = 'edit-request';
-    request.textContent = version.kind === 'template'
-      ? `템플릿: ${version.sceneLabel || '다른 장면'} · 손가락 위치와 팁별 모양을 유지해 자연스럽게 적용`
-      : `기준 버전 ${version.basedOn} · 요청: ${version.prompt}`;
-    entry.append(request);
+  const conversation = document.createElement('ol');
+  conversation.className = 'edit-conversation';
+  conversation.setAttribute('aria-label', '이미지 수정 대화');
+  const turns = [];
+  for (let index = editViewed; versions[index]?.kind === 'edit'; index = versions[index].basedOn) {
+    const turn = versions[index];
+    turns.push({ prompt: turn.prompt, index });
+    if (!Number.isInteger(turn.basedOn) || turn.basedOn < 0 || turn.basedOn >= index) break;
   }
+  for (const turn of turns.reverse()) {
+    const request = document.createElement('li');
+    request.textContent = '나 · ' + turn.prompt;
+    const reply = document.createElement('li');
+    reply.textContent = '이미지 편집 · 수정 버전 ' + turn.index + '을 만들었어요.';
+    conversation.append(request, reply);
+  }
+  if (turns.length) entry.append(conversation);
   const img = new Image(); img.src = version.url; img.alt = `${titleText} 미리보기`; entry.append(img);
   const use = document.createElement('button'); use.type = 'button'; use.className = 'btn edit-use';
   use.textContent = editViewed === editTarget.editSelected ? '현재 결과에 적용됨' : '이 이미지 사용';
@@ -779,12 +870,6 @@ async function selectFinalImage(it, versionIndex) {
   markSocialPostStale();
   if (editTarget === it) renderEditVersions();
   updateProgress();
-  try {
-    const records = await getSavedHistory();
-    const record = records.find(row => row.id === it.historyId);
-    if (record) { record.isFavorite = true; record.favoriteVersion = versionIndex;
-      await historyRequest('readwrite', store => store.put(record)); }
-  } catch (_) {}
   await saveItemHistory(it);
   if (editTarget === it) renderEditVersions();
   updateProgress(); refreshSavedHistoryList();
@@ -822,7 +907,10 @@ async function recommendScene(it) {
       setRecommendProgress(`${template.label} 생성 중 · ${i}/${candidates.length}개 완료`, i, candidates.length, true);
       const fd = new FormData();
       fd.append('image', image, 'nail-tip-set.png');
-      tipBlobs.forEach((tipBlob, k) => fd.append('tip_images', tipBlob, `tip-${k + 1}.jpg`));
+      tipBlobs.forEach((tipBlob, k) => {
+        const extension = tipBlob.type === 'image/png' ? 'png' : 'jpg';
+        fd.append('tip_images', tipBlob, `tip-${k + 1}.${extension}`);
+      });
       fd.append('current_scene_id', currentSceneId);
       fd.append('template_id', template.id);
       fd.append('used_scene_ids', JSON.stringify([...used]));
@@ -993,7 +1081,7 @@ async function onEvent(ev, d) {
     priceSheets.push({ blob, url, name: `price_sheet_${d.source + 1}.jpg` });
     const box = $('priceSheets'); box.hidden = false;
     const el = document.createElement('div');
-    el.innerHTML = `<div class="step" style="margin-bottom:8px"><b>₩</b> ${esc($('brand').value.trim() || '매장')} 가격표 사진 ${no} · 세트 ${d.prices.length}개 · 가격(만원): ${esc(d.prices.join(', '))}</div>`
+    el.innerHTML = `<div class="step" style="margin-bottom:8px"><b>₩</b> 가격표 사진 ${no} · 세트 ${d.prices.length}개 · 가격(만원): ${esc(d.prices.join(', '))}</div>`
       + `<img src="${url}" alt="가격표 사진" style="max-width:100%;border-radius:12px;display:block">`
       + `<a class="btn" style="display:inline-block;margin-top:8px" href="${url}" download="nailshot_${priceSheets[no - 1].name}">가격표 사진 다운로드</a>`;
     box.appendChild(el);
@@ -1097,6 +1185,7 @@ function showCancelledRun() {
 
 async function run() {
   if (busy || !files.length) return;
+  if (needTipDir()) { setErr('손톱 끝 방향을 위 · 아래 중 하나 체크해 주세요.'); $('tipDirBox').scrollIntoView({ block: 'center' }); return; }
   busy = true; stoppingRun = false; runController = new AbortController(); setErr(''); renderUploads();
   items.forEach(it => {
     it.nail && URL.revokeObjectURL(it.nail.url);
@@ -1118,19 +1207,12 @@ async function run() {
   const fd = new FormData();
   files.forEach(f => fd.append('designs', f.file));
   fd.append('quality', document.querySelector('input[name=quality]:checked').value);
-  fd.append('brand', $('brand').value.trim());
-  fd.append('instagram_id', $('instagramId').value.trim().replace(/^@/, ''));
-  fd.append('business_hours', $('businessHours').value.trim());
-  fd.append('booking_link', $('bookingLink').value.trim());
   fd.append('desc', $('desc').value.trim());
   fd.append('analysis_effort', $('effA').value);
-  fd.append('plan_effort', $('effP').value);
   fd.append('nail_length', $('nailLength').value);
   fd.append('nail_shape', $('nailShape').value);
-  fd.append('pose', $('pose').value);
-  fd.append('apply_mode', 'scene');
-  fd.append('scene_banner', 'off');
   fd.append('split_sets', splitOn() ? 'on' : 'off');
+  fd.append('tip_dir', splitOn() ? tipDir() : 'auto');
   try {
     const r = await fetch('/api/banner_stream', { method: 'POST', body: fd, signal: runController.signal });
     if (!r.ok) { let m = '만들기에 실패했어요.'; try { m = (await r.json()).detail || m; } catch (_) {} throw new Error(m); }

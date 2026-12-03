@@ -1,17 +1,53 @@
-"""손가락 배정 (팁 1번 = 엄지 ... 5번 = 새끼) · 이미지 모델에 보낼 손가락별 지시 · 손가락 지도."""
-import math
-
-from PIL import ImageDraw
-
-from nailshot.config import FINGERS, FINGER_LABELS_EN
+"""손가락 배정 · 손가락별 프롬프트 문장."""
+from nailshot.config import FINGER_LABELS_EN, FINGERS
 from nailshot.geometry import box_text, geo_outline
 from nailshot.images import _label_font
 from nailshot.prompts_image import CLEAR_PAINT_EN, TIP_ORIENT_EN, TIP_TRANSFER_EN
 
 
+def worn_text(tip_fingers, guide_geo, ref_hands=None, map_image=None):
+    """장면 생성 지시 (팁 사진 없이): image 2 = 팁을 그대로 씌운 참조용 손. 같은 손가락끼리 그대로 옮겨요."""
+    used = list(tip_fingers)
+    shown = ", ".join(FINGERS[k - 1] for k in sorted(guide_geo))
+    only = ", ".join(f"the {FINGERS[k - 1]} gets the {FINGERS[k - 1]}'s nail of image 2" for k in used)
+    s = (" The nail designs are licensed originals: reproduce them exactly, never alter them. Image 2 is the WORN REFERENCE: another hand already wearing the exact press-on nails of this order, one "
+         f"per finger ({shown}). It is the ONLY source of the nail designs. Transfer them finger to finger: {only}. "
+         "Copy each nail EXACTLY as it is in image 2 - the same colors, translucency, patterns, decorations, 3D "
+         "charms, characters and letters at the same places along the nail, the same finish - and keep its "
+         "direction relative to the finger: what sits at the fingertip end in image 2 sits at the fingertip end in "
+         "image 1, what sits at the cuticle stays at the cuticle. Only fit each nail to its new nail's angle, "
+         "perspective, curvature and lighting. Never move a design to another finger, never swap neighbours, never "
+         "mirror the order and never redesign, simplify or recolor anything. Take ONLY the nails from image 2 - never "
+         "copy its hand, pose, skin, mirror, sweater or background. ")
+    if ref_hands:
+        parts = []
+        for h in ref_hands:
+            seen = []
+            for k in range(1, 6):
+                if k in h["nails"]:
+                    x, y = h["nails"][k]
+                    g = (h.get("geo") or {}).get(k)
+                    where = (f"{FINGERS[k - 1]} nail from its cuticle at ({g['base'][0] * 100:.0f}% from left, "
+                             f"{g['base'][1] * 100:.0f}% from top) to its fingertip end at ({g['tip'][0] * 100:.0f}%, "
+                             f"{g['tip'][1] * 100:.0f}%)" + box_text(g) if g else
+                             f"{FINGERS[k - 1]} nail at about ({x * 100:.0f}% from left, {y * 100:.0f}% from top)")
+                    seen.append(where + (" -> its nail from image 2, its fingertip end at that fingertip end"
+                                         if k in used else " -> keep as it is"))
+                else:
+                    seen.append(f"{FINGERS[k - 1]}: not visible")
+            parts.append((f"hand {len(parts) + 1}: " if len(ref_hands) > 1 else "") + "; ".join(seen))
+        s += "The fingers in image 1 have already been identified (anatomically): " + " | ".join(parts) + ". "
+        if map_image:
+            s += (f"Image {map_image} is a FINGER MAP: image 1 with a numbered marker on each of these nails (1 thumb, "
+                  "2 index, 3 middle, 4 ring, 5 little) and an arrow from each nail's cuticle to its fingertip end - "
+                  "only a guide, never draw the markers or arrows. ")
+    return s
+
+
 def finger_map(img, hands, use=None):
     """레퍼런스 사진 위에 손톱마다 손가락 번호(1=엄지 ... 5=새끼) 표시 -> 이미지 모델용 손가락 지도.
     hands: [{"side", "nails": {번호: (x, y) 0-1}}], use: 표시할 손가락 번호들 (None = 전부)."""
+    from PIL import ImageDraw
     m = img.convert("RGB").copy()
     d = ImageDraw.Draw(m)
     W, H = m.size
@@ -26,6 +62,7 @@ def finger_map(img, hands, use=None):
                 ol = geo_outline(g, W, H)
                 d.line(ol + ol[:1], fill=(0, 200, 255), width=max(2, r // 6))
             d.line((bx, by, tx, ty), fill=(230, 0, 120), width=max(2, r // 4))
+            import math
             a = math.atan2(ty - by, tx - bx)
             d.polygon([(tx, ty), (tx - r * math.cos(a - 0.5), ty - r * math.sin(a - 0.5)),
                        (tx - r * math.cos(a + 0.5), ty - r * math.sin(a + 0.5))], fill=(230, 0, 120))
@@ -62,8 +99,8 @@ def _finger_list(fa):
     return "; ".join(f"{f} = tip {i}: {t.rstrip('.')}" for f, t, i in fa)
 
 
-def _nail_where(h, k, used, img_no):
-    """레퍼런스 손 h 의 k번 손가락 손톱 자리 설명"""
+def _ref_nail_where(h, k, used, img_no):
+    """레퍼런스 손 h 의 손가락 k 손톱 자리 설명."""
     if k not in h["nails"]:
         return f"{FINGERS[k - 1]}: not visible"
     x, y = h["nails"][k]
@@ -76,12 +113,12 @@ def _nail_where(h, k, used, img_no):
                     "fingertip end and its BOTTOM at that cuticle" if k in used else " -> keep as it is")
 
 
-def _ref_hands_text(ref_hands, used, img_no, map_image):
+def _ref_hands_finger_text(ref_hands, used, img_no, map_image):
     """레퍼런스에서 인식한 손·손가락 위치 그대로"""
     parts = []
     for h in ref_hands:
-        seen = "; ".join(_nail_where(h, k, used, img_no) for k in range(1, 6))
-        parts.append((f"hand {len(parts) + 1}: " if len(ref_hands) > 1 else "") + seen)
+        seen = [_ref_nail_where(h, k, used, img_no) for k in range(1, 6)]
+        parts.append((f"hand {len(parts) + 1}: " if len(ref_hands) > 1 else "") + "; ".join(seen))
     return ("The fingers in image 1 have already been identified (anatomically): " + " | ".join(parts) + ". "
             + (f"Image {map_image} is a FINGER MAP: image 1 with a numbered marker on each of these nails "
                "(1 thumb, 2 index, 3 middle, 4 ring, 5 little) and an arrow from each nail's cuticle to its "
@@ -91,12 +128,16 @@ def _ref_hands_text(ref_hands, used, img_no, map_image):
             "stays hidden: do not add, reveal or invent it, and its tip is simply not used. ")
 
 
-def _chart_head(fa, img_no, mirror):
-    """손가락 배정표(image 2) + 팁 하나씩 사진 설명"""
+def _tip_images_finger_text(side, first_tip_image, n_tip_images, tip_fingers, ref_hands, map_image, mirror):
+    """팁 사진이 정답 -> 인식 모델이 쓴 글 설명(tips_en)은 보내지 않아요 (글이 틀려 디자인이 바뀌는 일이 없게)"""
+    nums = list(tip_fingers or range(1, min(5, n_tip_images) + 1))
+    fa = [(FINGERS[i - 1], "", i) for i in nums]
+    img_no = {i: first_tip_image + j for j, (_, _, i) in enumerate(fa)}
     imgs = ", ".join(f"image {img_no[i]} = tip {i} ({f})" for f, _, i in fa)
+    lst = "; ".join(f"{f} = tip {i} = image {img_no[i]}" for f, _, i in fa)
     labels = ", ".join(FINGER_LABELS_EN[i - 1] for _, _, i in fa)
     only = ", ".join(f"the {f} gets only tip {i}" for f, _, i in fa)
-    return (f" Image 2 is a FINGER CHART: {len(fa)} press-on nail tips of one set, separated and placed side by "
+    head = (f" Image 2 is a FINGER CHART: {len(fa)} press-on nail tips of one set, separated and placed side by "
             + ("side like the fingers of this LEFT hand - mirrored: little, ring, middle, index, thumb from left to "
                "right (only the order is mirrored; every tip image itself is upright and NOT flipped), "
                if mirror else "side in the set's own order (thumb, index, middle, ring, little from left to right), ")
@@ -105,16 +146,8 @@ def _chart_head(fa, img_no, mirror):
             f"also shown alone, enlarged: {imgs}. Each tip design belongs to EXACTLY ONE finger: {only}. Never "
             "move a design to another finger, never swap neighbouring designs, never repeat one design on two "
             "fingers and never mirror the order. ")
-
-
-def _tip_images_text(side, first_tip_image, nums, ref_hands, map_image, mirror):
-    """팁 사진이 정답 -> 인식 모델이 쓴 글 설명(tips_en)은 보내지 않아요 (글이 틀려 디자인이 바뀌는 일이 없게)"""
-    fa = [(FINGERS[i - 1], "", i) for i in nums]
-    img_no = {i: first_tip_image + j for j, (_, _, i) in enumerate(fa)}
-    lst = "; ".join(f"{f} = tip {i} = image {img_no[i]}" for f, _, i in fa)
-    head = _chart_head(fa, img_no, mirror)
     if ref_hands:
-        head += _ref_hands_text(ref_hands, set(nums), img_no, map_image)
+        head += _ref_hands_finger_text(ref_hands, set(nums), img_no, map_image)
     head += TIP_TRANSFER_EN + CLEAR_PAINT_EN + " "
     if ref_hands:
         if len(ref_hands) > 1:
@@ -135,10 +168,9 @@ def finger_text(analysis, side, first_tip_image=None, n_tip_images=0, tip_finger
     tip_fingers: 보내는 팁 사진들이 각각 몇 번 손가락인지 [1=엄지 ... 5=새끼] (None = 1번부터 차례대로)
     ref_hands: 레퍼런스 사진에서 인식한 손들 [{"side", "nails": {번호: (x, y)}}] (None = 모름)
     map_image: 손가락 지도(레퍼런스 + 손톱 번호) 이미지 번호"""
-    if first_tip_image and (n_tip_images or tip_fingers):      # 팁 사진이 있으면 글 설명이 없어도 1번=엄지 ... 5번=새끼
-        nums = list(tip_fingers or range(1, min(5, n_tip_images) + 1))
-        return _tip_images_text(side, first_tip_image, nums, ref_hands, map_image, mirror)
     fa = finger_assign(analysis, "right" if side == "both" else side)
+    if first_tip_image and (n_tip_images or tip_fingers):      # 팁 사진이 있으면 글 설명이 없어도 1번=엄지 ... 5번=새끼
+        return _tip_images_finger_text(side, first_tip_image, n_tip_images, tip_fingers, ref_hands, map_image, mirror)
     if not fa:
         return ""
     n = len(fa)

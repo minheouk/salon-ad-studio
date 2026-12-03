@@ -1,12 +1,7 @@
-"""잘라 세운 팁을 손 사진의 손톱 자리에 붙이기 · 동그란 삽입 사진 넣기."""
-import math
-
-import cv2
-import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
-
+"""팁 사진을 손톱 자리에 붙이기 (빛 · 모양 맞추기, 동그란 사진 넣기)."""
 from nailshot.config import TIP_BG_COLOR
 from nailshot.geometry import box_part, box_px, geo_outline, geo_points, nail_outline
+from nailshot.tip_clean import TIP_MEASURE_ONLY
 
 
 def _nail_box(img, geo, fingers, margin, square=False):
@@ -19,8 +14,7 @@ def _nail_box(img, geo, fingers, margin, square=False):
     if square:
         side = min(min(W, H), int(max(max(xs) - min(xs), max(ys) - min(ys)) * (1 + 2 * margin)))
         cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
-        x0 = int(min(max(cx - side / 2, 0), W - side))
-        y0 = int(min(max(cy - side / 2, 0), H - side))
+        x0 = int(min(max(cx - side / 2, 0), W - side)); y0 = int(min(max(cy - side / 2, 0), H - side))
         return img.crop((x0, y0, x0 + side, y0 + side))
     mx, my = margin * W, margin * H
     return img.crop((int(max(0, min(xs) - mx)), int(max(0, min(ys) - my)),
@@ -29,18 +23,24 @@ def _nail_box(img, geo, fingers, margin, square=False):
 
 def guide_paste(guide, tips, fingers, len_range=None, geo=None, soft=None):
     """참조용 손 사진에 팁을 그대로 붙인 사진 (Image-2 에 보낼 시작 그림 · 실패할 때 대신 쓰는 그림)."""
+    from PIL import Image
     geo = geo or guide["geo"]
     ok = [(k, t) for k, t in zip(fingers, tips) if k in geo]
     img = Image.open(guide["path"]).convert("RGB")
     if not ok:
         return img
     return paste_tips(img, geo, [t for _, t in ok], [k for k, _ in ok], len_range=len_range, soft=soft)
+
+
 GUIDE_INSET_SIZE = 0.31        # 동그란 삽입 지름 (결과 사진 가로에 대한 비율)
 
 
 def add_guide_inset(img, inset, avoid=None, size=GUIDE_INSET_SIZE):
     """결과 사진 아래쪽 빈 곳(손톱을 가리지 않고 가장 밋밋한 자리)에 inset 을 동그랗게(크림색 테두리 + 그림자) 넣어요.
     avoid: 가리면 안 되는 점들 (사진 비율 0~1, 손톱 끝 · 뿌리)."""
+    import cv2
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
     img = img.convert("RGB")
     W, H = img.size
     D = int(W * size)
@@ -91,22 +91,31 @@ def add_guide_inset(img, inset, avoid=None, size=GUIDE_INSET_SIZE):
 
 # ---------------------------------------------------------------------------------------------- 팁 직접 붙이기
 # 잘라 세운 팁 사진(디자인 그대로)을 레퍼런스 사진의 손톱 자리에 그대로 붙여요 - 이미지 모델이 다시 그리지 않아요.
-#   손톱 자리 = hand_info/nailhand/nail_positions.json 의 손가락마다 tip(손톱 끝 점) · base(손톱 뿌리 점) · w(폭), 모두 사진 비율 0~1
+#   손톱 자리 = nailhand/nail_positions.json 의 손가락마다 tip(손톱 끝 점) · base(손톱 뿌리 점) · w(폭), 모두 사진 비율 0~1
 #   팁 사진의 위쪽 끝(손톱 끝) -> tip, 아래쪽 끝(손톱 뿌리) -> base, 팁 폭 -> w. 팁 모양 바깥은 원래 사진 그대로
-TIP_PASTE_WIDEN = 1.06    # 팁을 손톱 폭보다 이만큼 넓게 (원래 손톱 색이 가장자리에 남지 않게)
+TIP_PASTE_WIDEN = 1.06
+
+TIP_RELIGHT = True        # 붙인 팁에 레퍼런스 손톱의 빛(명암 · 반사광)을 반영
+
+TIP_FIT_NAIL = True       # 팁 윤곽 대신 레퍼런스의 원래 손톱 모양에 맞춰 채워요 (그림은 그대로, 바탕색을 손톱 끝까지 이어서)      # 팁을 손톱 폭보다 이만큼 넓게 (원래 손톱 색이 가장자리에 남지 않게)
+
 TIP_PASTE_BASE_INSET = 0.04  # 팁 아래쪽 끝을 손톱 뿌리(base)에서 손톱 길이의 이만큼 안쪽에 (피부 위로 넘지 않게)
 
 
 def tip_alpha(t):
     """세운 팁 사진 -> (팁 모양 알파 0~255 배열, 팁이 차지하는 상자 (x0, y0, x1, y1)).
-    자를 때 잰 팁 상자(info["tip_box"]) 안에 둥근 네모(초타원)를 그려요.
+    배경 따기(GrabCut 등) 없이, 자를 때 잰 팁 상자(info["tip_box"]) 안에 둥근 네모(초타원)를 그려요.
     상자가 없으면 자르는 규칙대로 가운데(가로 80% · 세로 89%)를 팁 자리로 봐요."""
+    import numpy as np
     w, h = t.size
     box = t.info.get("tip_box") or (0.10 * w, 0.055 * h, 0.90 * w, 0.945 * h)
     x0, y0 = max(0, int(round(box[0]))), max(0, int(round(box[1])))
     x1, y1 = min(w, int(round(box[2]))), min(h, int(round(box[3])))
     if x1 - x0 < 2 or y1 - y0 < 2:
         return None, None
+    mk = t.info.get("tip_mask")              # tip_clean 이 딴 팁 모양이 있으면 그대로 (측정만 모드면 안 써요)
+    if not TIP_MEASURE_ONLY and isinstance(mk, np.ndarray) and mk.shape == (h, w) and mk.any():
+        return (mk > 127).astype(np.uint8) * 255, (x0, y0, x1, y1)
     yy, xx = np.mgrid[0:h, 0:w]
     cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2 + 0.5, (y1 - y0) / 2 + 0.5
     a = ((np.abs((xx - cx) / rx) ** 3 + np.abs((yy - cy) / ry) ** 3) <= 1.0).astype(np.uint8) * 255
@@ -115,6 +124,7 @@ def tip_alpha(t):
 
 def tip_flat(t, bg=TIP_BG_COLOR):
     """(예전 RGBA 팁용) -> 단색 배경 RGB. 단색 배경으로 처리한 RGB 팁은 그대로."""
+    from PIL import Image
     if t.mode != "RGBA":
         return t
     base = Image.new("RGB", t.size, bg)
@@ -125,8 +135,9 @@ def tip_flat(t, bg=TIP_BG_COLOR):
 def nail_ref_mask(src, tip, base, w, outline=None):
     """레퍼런스 사진(src, RGB 배열)에서 원래 손톱 모양 (0/255 배열). JSON 의 손톱 끝 · 뿌리 · 폭 둘레에서 GrabCut.
     이상하면(너무 작거나 큼) JSON 으로 그린 손톱 모양으로 대신해요."""
+    import cv2
+    import numpy as np
     H, W = src.shape[:2]
-
     def poly(g):            # outline(grow) -> 다각형 (상자가 있으면 상자 모양)
         return np.int32(np.round(outline(g) if outline else nail_outline(tip, base, w, grow=g)))
     base_m = np.zeros((H, W), np.uint8)
@@ -170,6 +181,8 @@ def nail_light(src, geo_px, k, outline=None):
     """레퍼런스 사진(src, RGB 배열)의 원래 손톱에서 빛을 읽어요 -> (명암 배율 HxW, 반사광 HxW) - 손톱 자리 밖은 1, 0.
     명암 = 손톱 안 밝기를 크게 흐린 것 / 평균 (빛이 오는 쪽이 밝고 반대쪽이 어두운 흐름),
     반사광 = 원래 손톱의 작은 밝은 하이라이트 (유광 반사)."""
+    import cv2
+    import numpy as np
     H, W = src.shape[:2]
     (tx, ty), (bx, by), w = geo_px
     poly = outline(0.92) if outline else nail_outline((tx, ty), (bx, by), w, grow=0.92)
@@ -201,8 +214,10 @@ def nail_light(src, geo_px, k, outline=None):
     return shade, spec * feather
 
 
-# 일부만 보이는 손톱(옆에서 본 엄지 등): 팁을 반 잘라 평평하게 붙이지 않고,
-#   팁 전체를 보이는 상자 안에 둥근 손톱처럼 감아(먼 쪽일수록 좁게 · 어둡게) 붙여요
+TIP_SIDE_WRAP = True        # 일부만 보이는 손톱(옆에서 본 엄지 등): 팁을 반 잘라 평평하게 붙이지 않고,
+
+
+                            #   팁 전체를 보이는 상자 안에 둥근 손톱처럼 감아(먼 쪽일수록 좁게 · 어둡게) 붙여요
 TIP_SIDE_SHADE = 0.30       # 돌아 들어가는 먼 쪽 가장자리를 이만큼 어둡게
 
 
@@ -210,6 +225,8 @@ def side_wrap(trgb, a, box, far_left):
     """팁 사진(배열) -> 옆에서 본 둥근 손톱처럼 가로로 감은 사진. box = 팁 상자 (x0, y0, x1, y1).
     far_left: 돌아 들어가 안 보이는 쪽이 팁 사진의 왼쪽이면 True. 화면 위치 s(0=가까운 쪽 ~ 1=먼 쪽) <- 팁 위치 u,
     s = sin(u * pi/2) (먼 쪽으로 갈수록 눌려 보여요). 상자 밖은 그대로."""
+    import cv2
+    import numpy as np
     h, w = a.shape[:2]
     x0, y0, x1, y1 = [int(round(v)) for v in box]
     x0, x1 = max(0, x0), min(w, x1)
@@ -231,15 +248,19 @@ def side_wrap(trgb, a, box, far_left):
     return t2, a2, shade
 
 
-# 손톱 길이 = 팁의 길이:폭 비율대로 (뿌리 · 폭 · 방향은 레퍼런스 손톱 그대로, 끝만 늘이거나 줄여요)
-#   팁이 더 길면 레퍼런스 손톱 밖(피부 · 배경)까지 붙이고, 더 짧으면 남는 옛 손톱은 지워요
+TIP_KEEP_LENGTH = True     # 손톱 길이 = 팁의 길이:폭 비율대로 (뿌리 · 폭 · 방향은 레퍼런스 손톱 그대로, 끝만 늘이거나 줄여요)
+
+
+                           #   팁이 더 길면 레퍼런스 손톱 밖(피부 · 배경)까지 붙이고, 더 짧으면 남는 옛 손톱은 지워요
 TIP_LEN_RANGE = (0.6, 1.35)  # 길이를 레퍼런스 손톱의 이 배 안에서만 바꿔요 (더 길게 하면 옆에서 본 엄지 등이 허공에 떠요)
+
 TIP_LEN_MIN_REF = 0.8      # 레퍼런스 손톱의 길이:폭이 이보다 작으면(옆이나 끝에서 본 손톱) 길이를 바꾸지 않아요
 
 
 def tip_length_geo(g, t, W, H, rng=None):
     """레퍼런스 손톱 자리 g + 팁 사진 t -> 팁의 길이:폭 비율대로 끝(tip)을 옮긴 손톱 자리 (뿌리 · 폭 · 방향 그대로).
     붙였을 때 팁의 길이:폭 = 팁 사진의 길이:폭이 되게 해요. 바꿀 수 없으면 g 그대로."""
+    import math
     _, tb = tip_alpha(t)
     if not tb:
         return g
@@ -268,54 +289,88 @@ def tip_length_geo(g, t, W, H, rng=None):
 
 
 def _geo_px(g, W, H):
-    return (g["tip"][0] * W, g["tip"][1] * H), (g["base"][0] * W, g["base"][1] * H)
+    """손톱 자리 -> (끝 점, 뿌리 점, 폭) 픽셀"""
+    return (g["tip"][0] * W, g["tip"][1] * H), (g["base"][0] * W, g["base"][1] * H), g["w"] * W
 
 
 def _read_lights(lsrc, geo, fingers, W, H):
-    """원래 손톱마다 빛 (명암 배율, 반사광)"""
+    """빛은 원래 손톱에서 읽어요 -> {손가락: (명암, 반사광)}"""
     lights = {}
+    if not TIP_RELIGHT:
+        return lights
     for k in fingers:
         g = geo.get(k)
         if not g:
             continue
         try:
-            lights[k] = nail_light(lsrc, (*_geo_px(g, W, H), g["w"] * W), k,
-                                   outline=lambda gr, g=g: geo_outline(g, W, H, gr))
+            lights[k] = nail_light(lsrc, _geo_px(g, W, H), k, outline=lambda gr, g=g: geo_outline(g, W, H, gr))
         except Exception as e:
             print(f"  ! 손톱 빛 읽기 실패 ({k}번): {type(e).__name__}: {e}")
     return lights
 
 
-def _erase_nails(rgb0, lsrc, geo, fingers, W, H):
-    """원래 손톱 자리(레퍼런스에서 찾은 손톱 모양 포함)를 둘레(피부 · 배경)로 메워요"""
+def _read_targets(lsrc, geo, fingers, W, H):
+    """원래 손톱 모양 (레퍼런스에서 찾아요) - 팁을 이 모양 안에 자연스럽게 채워요"""
+    targets = {}
+    if not TIP_FIT_NAIL:
+        return targets
+    for k in fingers:
+        g = geo.get(k)
+        if not g:
+            continue
+        try:
+            targets[k] = nail_ref_mask(lsrc, *_geo_px(g, W, H), outline=lambda gr, g=g: geo_outline(g, W, H, gr))
+        except Exception as e:
+            print(f"  ! 손톱 모양 찾기 실패 ({k}번): {type(e).__name__}: {e}")
+    return targets
+
+
+def _clear_nails(rgb0, geo, fingers, targets, W, H):
+    """붙이기 전에 원래 손톱 자리를 둘레(피부 · 배경)로 메워요"""
+    import cv2
+    import numpy as np
     hole = np.zeros((H, W), np.uint8)
     for k in fingers:
         g = geo.get(k)
         if not g:
             continue
         cv2.fillPoly(hole, [np.int32(np.round(geo_outline(g, W, H, grow=1.12)))], 255)
-        try:
-            tip, base = _geo_px(g, W, H)
-            target = nail_ref_mask(lsrc, tip, base, g["w"] * W, outline=lambda gr, g=g: geo_outline(g, W, H, gr))
-        except Exception as e:
-            print(f"  ! 손톱 모양 찾기 실패 ({k}번): {type(e).__name__}: {e}")
-            continue
-        hole |= cv2.dilate(target, np.ones((5, 5), np.uint8))
+        if k in targets:
+            hole |= cv2.dilate(targets[k], np.ones((5, 5), np.uint8))
     if not hole.any():
         return rgb0
     r = max(3, int(0.004 * max(W, H)))
     return cv2.inpaint(rgb0, cv2.dilate(hole, np.ones((3, 3), np.uint8)), r, cv2.INPAINT_TELEA)
 
 
-def _warp_box(g, trgb, a, box, wrap_shade, W, H):
-    """상자 = 팁 사진 네 귀퉁이를 상자 꼭짓점에 (원근 · 기울기 그대로).
-    일부만 보이는 손톱: 팁은 '손톱 전체' 상자에 붙이고, 보이는 상자 밖(돌아 들어간 쪽)은 잘라요"""
+def _prep_tip(t, a, box, g, fit):
+    """팁 사진 -> (팁 RGB float, 알파, 감은 팁 명암 또는 None)"""
+    import cv2
+    import numpy as np
+    trgb = np.ascontiguousarray(np.asarray(t.convert("RGB")).copy())
+    wrap_shade = None
+    if TIP_SIDE_WRAP and box_part(g):      # 옆모습: 팁 전체를 둥글게 감아서 보이는 상자에만 붙여요
+        trgb, a, wrap_shade = side_wrap(trgb, a, box, far_left=g["box"].get("hidden_side", 2) == 2)
+    if fit:                           # 팁 바깥을 팁의 바탕색으로 이어 칠해요 -> 레퍼런스 손톱이 더 길거나 넓어도 자연스럽게
+        outside = (a == 0).astype(np.uint8)
+        if outside.any():
+            trgb = cv2.inpaint(trgb, outside, max(5, trgb.shape[1] // 20), cv2.INPAINT_TELEA)
+        a = np.full_like(a, 255)
+    return trgb.astype(np.float32), a, wrap_shade
+
+
+def _warp_box(trgb, a, box, g, W, H, fit, wrap_shade):
+    """상자 = 팁 사진 네 귀퉁이를 상자 꼭짓점에 (원근 · 기울기 그대로) -> (rgb, 알파)"""
+    import cv2
+    import numpy as np
     x0, y0, x1, y1 = box
-    Q = box_px(g, W, H, widen=TIP_PASTE_WIDEN, base_inset=TIP_PASTE_BASE_INSET, full=not box_part(g))
+    # 일부만 보이는 손톱: 팁은 '손톱 전체' 상자에 붙이고, 보이는 상자 밖(돌아 들어간 쪽)은 잘라요
+    Q = box_px(g, W, H, widen=TIP_PASTE_WIDEN, base_inset=TIP_PASTE_BASE_INSET,
+               full=not (TIP_SIDE_WRAP and box_part(g)))
     M = cv2.getPerspectiveTransform(np.float32([[x1, y1], [x0, y1], [x0, y0], [x1, y0]]), np.float32(Q))
     rgb = cv2.warpPerspective(np.clip(trgb, 0, 255).astype(np.uint8), M, (W, H), flags=cv2.INTER_LANCZOS4,
                               borderMode=cv2.BORDER_REPLICATE)
-    al = cv2.warpPerspective(a, M, (W, H), flags=cv2.INTER_LINEAR, borderValue=0)
+    al = cv2.warpPerspective(a, M, (W, H), flags=cv2.INTER_LINEAR, borderValue=255 if fit else 0)
     if wrap_shade is not None:         # 감은 팁의 곡면 명암 (먼 쪽 어둡게)
         sh = cv2.warpPerspective(np.tile(wrap_shade, (a.shape[0], 1)), M, (W, H), flags=cv2.INTER_LINEAR,
                                  borderValue=1.0)
@@ -329,51 +384,63 @@ def _warp_box(g, trgb, a, box, wrap_shade, W, H):
     return rgb, al
 
 
-def _warp_tip(g, trgb, a, box, wrap_shade, W, H):
-    """팁 사진의 위쪽 끝 -> 손톱 끝(tip), 아래쪽 끝 -> 손톱 뿌리(base) -> (붙일 그림, 알파). 손톱이 너무 작으면 None"""
+def _warp_axis(trgb, a, box, g, W, H, fit):
+    """상자가 없으면: 팁 사진 위 · 아래 가운데 -> 손톱 끝 · 뿌리, 오른쪽 -> 폭. 손톱이 너무 짧으면 None"""
+    import cv2
+    import numpy as np
     x0, y0, x1, y1 = box
-    (tx, ty), (bx, by) = _geo_px(g, W, H)
+    cx = (x0 + x1) / 2
+    (tx, ty), (bx, by), _ = _geo_px(g, W, H)
     bx, by = bx + (tx - bx) * TIP_PASTE_BASE_INSET, by + (ty - by) * TIP_PASTE_BASE_INSET
     L = float(np.hypot(tx - bx, ty - by))
     if L < 4:
         return None
-    if g.get("box"):
-        return _warp_box(g, trgb, a, box, wrap_shade, W, H)
     ux, uy = (tx - bx) / L, (ty - by) / L          # 손톱 뿌리 -> 손톱 끝 방향
     rx, ry = -uy, ux                                 # 팁 사진의 오른쪽이 가는 방향 (뒤집지 않게)
     half = 0.5 * g["w"] * W * TIP_PASTE_WIDEN
     mx, my = (tx + bx) / 2, (ty + by) / 2
-    cx = (x0 + x1) / 2
     src = np.float32([[cx, y0], [cx, y1], [x1, (y0 + y1) / 2]])
     dst = np.float32([[tx, ty], [bx, by], [mx + rx * half, my + ry * half]])
     M = cv2.getAffineTransform(src, dst)
     rgb = cv2.warpAffine(np.clip(trgb, 0, 255).astype(np.uint8), M, (W, H), flags=cv2.INTER_LANCZOS4,
                          borderMode=cv2.BORDER_REPLICATE)
-    al = cv2.warpAffine(a, M, (W, H), flags=cv2.INTER_LINEAR, borderValue=0)
+    al = cv2.warpAffine(a, M, (W, H), flags=cv2.INTER_LINEAR, borderValue=255 if fit else 0)
     return rgb, al
 
 
-def _paste_one(out, g, t, light, alpha_k, len_range, W, H):
-    """팁 1개를 손톱 자리 g 에 붙여요 (out 을 고쳐서 돌려줘요)"""
+def _too_short(g, W, H):
+    import math
+    (tx, ty), (bx, by), _ = _geo_px(g, W, H)
+    return math.hypot(tx - bx, ty - by) * (1 - TIP_PASTE_BASE_INSET) < 4
+
+
+def _paste_one(out, k, t, g, cx_):
+    """팁 하나를 손톱 자리 g 에 붙여 out(float 사진)을 바꿔요"""
+    import cv2
+    import numpy as np
+    W, H = cx_.W, cx_.H
     a, box = tip_alpha(t)
     if a is None:
         return out
-    g = tip_length_geo(g, t, W, H, len_range)     # 손톱 길이 = 팁 비율대로 (옛 손톱은 이미 다 지웠어요)
-    trgb = np.ascontiguousarray(np.asarray(t.convert("RGB")).copy())
-    wrap_shade = None
-    if box_part(g):      # 옆모습: 팁 전체를 둥글게 감아서 보이는 상자에만 붙여요
-        trgb, a, wrap_shade = side_wrap(trgb, a, box, far_left=g["box"].get("hidden_side", 2) == 2)
-    warped = _warp_tip(g, trgb.astype(np.float32), a, box, wrap_shade, W, H)
-    if warped is None:
+    if TIP_KEEP_LENGTH:               # 손톱 길이 = 팁 비율대로 (옛 손톱은 위에서 이미 다 지웠어요)
+        g = tip_length_geo(g, t, W, H, cx_.len_range)
+    fit = k in cx_.targets and not TIP_KEEP_LENGTH
+    trgb, a, wrap_shade = _prep_tip(t, a, box, g, fit)
+    if _too_short(g, W, H):
         return out
-    rgb, al = warped
-    al = cv2.GaussianBlur(al, (3, 3), 0).astype(np.float32)[..., None] / 255.0     # 가장자리만 살짝 부드럽게
+    rgb, al = _warp_box(trgb, a, box, g, W, H, fit, wrap_shade) if g.get("box") else _warp_axis(trgb, a, box, g, W, H, fit)
+    if fit:                           # 모양 = 레퍼런스의 원래 손톱 (가장자리는 1~2px 부드럽게)
+        al = (al.astype(np.float32) / 255.0) * (cv2.GaussianBlur(cx_.targets[k], (0, 0), 1.2).astype(np.float32) / 255.0)
+        al = al[..., None]
+    else:
+        al = cv2.GaussianBlur(al, (3, 3), 0).astype(np.float32)[..., None] / 255.0     # 가장자리만 살짝 부드럽게
     rgb = rgb.astype(np.float32)
-    shade, spec = light
+    shade, spec = cx_.lights.get(k, (None, None))
     if shade is not None:             # 원래 손톱의 빛 방향 · 명암 · 반사광을 팁에 (색 · 무늬는 그대로, 밝기만)
         rgb = rgb * shade[..., None]
         rgb = rgb + (255.0 - rgb) * spec[..., None]
-    al = al * alpha_k
+    if cx_.soft and k in cx_.soft:    # 모델이 다시 그릴 손가락(엄지): 팁을 흐리게 얹어 힌트만 줘요
+        al = al * float(cx_.soft[k])
     return out * (1 - al) + rgb * al
 
 
@@ -381,16 +448,19 @@ def paste_tips(scene, geo, tips, fingers, light_src=None, len_range=None, soft=N
     """레퍼런스 사진(scene) + 손톱 자리(geo {손가락 번호: {"tip", "base", "w"}}) + 팁 사진들 -> 팁을 붙인 사진.
     tips[i] 는 fingers[i] 번 손가락(1=엄지 ... 5=새끼)의 팁. 팁 픽셀은 돌리기 · 크기 맞추기만 해요 (색 그대로).
     붙이기 전에 원래 손톱 자리를 둘레(피부 · 배경)로 메워서, 팁이 덮지 못한 가장자리에 옛 손톱 색이 남지 않게 해요.
-    soft: {손가락 번호: 진하기 0~1} - 모델이 다시 그릴 사진에서 그 손가락 팁을 흐리게 (힌트만)."""
+    soft: {손가락 번호: 진하기 0~1} - 모델이 다시 그릴 사진에서 그 손가락 팁을 흐리게 (힌트만). 예: 엄지"""
+    from types import SimpleNamespace
+
+    import numpy as np
+    from PIL import Image
     rgb0 = np.ascontiguousarray(np.asarray(scene.convert("RGB")))
     H, W = rgb0.shape[:2]
-    # 빛 · 손톱 모양은 원래 손톱에서 읽어요 (light_src = 같은 크기의 원래 레퍼런스. 없으면 scene 자신 - 지우기 전에)
+    # 빛은 원래 손톱에서 읽어요 (light_src = 같은 크기의 원래 레퍼런스. 없으면 scene 자신 - 지우기 전에)
     lsrc = rgb0 if light_src is None else np.ascontiguousarray(np.asarray(light_src.convert("RGB").resize((W, H))))
-    lights = _read_lights(lsrc, geo, fingers, W, H)
-    out = _erase_nails(rgb0, lsrc, geo, fingers, W, H).astype(np.float32)
+    cx_ = SimpleNamespace(W=W, H=H, len_range=len_range, soft=soft, lights=_read_lights(lsrc, geo, fingers, W, H),
+                          targets=_read_targets(lsrc, geo, fingers, W, H))
+    out = _clear_nails(rgb0, geo, fingers, cx_.targets, W, H).astype(np.float32)
     for k, t in zip(fingers, tips):
-        g = geo.get(k)
-        if g:
-            alpha_k = float(soft[k]) if soft and k in soft else 1.0
-            out = _paste_one(out, g, t, lights.get(k, (None, None)), alpha_k, len_range, W, H)
+        if geo.get(k):
+            out = _paste_one(out, k, t, geo[k], cx_)
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))

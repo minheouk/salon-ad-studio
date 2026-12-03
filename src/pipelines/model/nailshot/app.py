@@ -1,29 +1,29 @@
-"""웹 서버 (FastAPI): 배너 화면 web/banner.html 과 그 화면이 부르는 API.
+"""웹 서버 (FastAPI): 모델 실험 화면 web/banner.html 과 그 화면이 부르는 API.
 
-  정보   GET  /api/health · /api/usage · /api/scenes
-  생성   POST /api/banner_stream                    (팁 세트 나누기 -> 세트마다 장면 사진, SSE)
-  수정   POST /api/recommend_scene · /api/edit      (nailshot/result_edit.py)
-  게시물 POST /api/instagram_post                   (nailshot/instagram.py)
+  정보   GET  /api/health · /api/usage · /api/scenes · /nailhand/<장면 사진>
+  생성   POST /api/banner_stream     (팁 세트 나누기 · 가격표 -> 세트마다 장면 사진, SSE)
+이 API 는 모델팀 실험용이에요. 팀 API 는 구글 시트 명세(AI-01 · AI-02 · AI-03)가 기준이에요.
 """
 import io
 import os
 from types import SimpleNamespace
 from typing import Literal, Optional
 
+import api_schema as S
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-import api_schema as S
 from nailshot import instagram, result_edit
 from nailshot.banner import BannerJob
 from nailshot.config import NO_CACHE, TIP_DIR_KO, WEB, UserError
 from nailshot.fake_model import FakeModel
 from nailshot.fingers import finger_ko
-from nailshot.price_text import repeat_price_for_all
-from nailshot.scenes import list_scenes
-from nailshot.uploads import read_design, read_designs, read_images_loose
+from nailshot.prompt_text import guide_natural_level, guide_orig_ratio, natural_level, orig_ratio
+from nailshot.report import RunReport, run_bind, run_unbind
+from nailshot.scenes import list_scenes, scene_path
+from nailshot.uploads import read_design, read_designs
 
 
 def _err(status, detail, code, errors=None):
@@ -98,9 +98,9 @@ def user_tip_dir(split, tip_dir):
 
 def new_app(docs):
     return FastAPI(
-        title="NailShot AI API", version=S.API_VERSION,
+        title="NailShot AI 모델 실험 API", version=S.API_VERSION,
         description="네일 팁 세트 사진 -> 장면 사진(nailhand)에 그 디자인을 입힌 결과.\n\n"
-                    "팀 API 명세는 구글 시트 기준이에요 · 오류는 항상 {detail, code} 형식이에요.",
+                    "모델팀 실험용이에요. 팀 API 명세는 구글 시트 기준 · 오류는 항상 {detail, code} 형식이에요.",
         docs_url="/docs" if docs else None, redoc_url="/redoc" if docs else None,
         openapi_url="/openapi.json" if docs else None)
 
@@ -114,31 +114,41 @@ def usage_info(model, show_cost):
     return S.UsageResponse(**model.cost.summary(), model=model.model, complexity=model.complexity)
 
 
-def read_prices(model, desc):
-    """추가 요청에 적은 가격 -> luna 가 라벨로 (나머지 글만 배경 · 음료에) -> (가격, 나머지 글, 위치 규칙, 세트 수)"""
-    prices, rest, rules, expected_sets = model.read_prices(desc)
+def new_report(model, names, form):
+    """요청 하나의 실험 보고서 (이 실험 때의 Image-2 적용 설정 = settings.yaml banner 의 실제 값)"""
+    s = model.a.settings
+    return RunReport({"업로드 사진": ", ".join(names), "품질": form["quality"] or "",
+                      "세트 나누기": form["split_sets"] or "off", "추가 요청(원문)": form["desc"] or "",
+                      "손톱 끝 방향(사용자)": TIP_DIR_KO.get(form["tip_dir"], "자동"),
+                      "인식 effort": form["analysis_effort"] or "", "이미지 모델": getattr(model, "model", ""),
+                      "장면 원본 비율(original_ratio)": round(orig_ratio(s) * 100),
+                      "자연스러움 레벨(natural_level)": round(natural_level(s) * 100),
+                      "동그란 사진 원본 비율(guide_original_ratio)": round(guide_orig_ratio(s) * 100),
+                      "동그란 사진 자연스러움(guide_natural_level)": round(guide_natural_level(s) * 100)},
+                     krw=model.cost.krw if getattr(model, "cost", None) else 0)
+
+
+def read_prices(model, report, desc):
+    """추가 요청에 적은 가격 -> luna 가 라벨로 (나머지 글만 배경 · 음료에) -> (가격, 나머지 글)"""
+    run_bind(report)
+    try:
+        prices, rest = model.read_prices(desc)
+    finally:
+        run_unbind()
+    report.meta["가격"] = ", ".join(prices)
     if prices:
         print(f"  가격 {len(prices)}개: {', '.join(prices)}" + (f" / 나머지 요청: {rest}" if rest else ""))
-    if prices or rules or expected_sets:
-        print(f"  가격 위치 규칙 {len(rules)}개" + (f", 프롬프트 세트 수 {expected_sets}개" if expected_sets else ""))
-    return prices, rest, rules, expected_sets
+    return prices, rest
 
 
-def banner_request(model, items, form):
-    """배너 요청 하나의 설정 (BannerJob.req). 가격 · 세트 수를 적으면 세트 나누기가 자동으로 켜져요."""
-    prices, desc, rules, expected_sets = read_prices(model, form["desc"])
-    split = form["split_sets"] == "on" or bool(prices or rules or expected_sets)
-    return {"items": items, "desc": desc, "prices": prices, "price_rules": rules, "expected_sets": expected_sets,
-            "brand": form["brand"].strip(),
-            "repeat_price_for_all": repeat_price_for_all(prices, rules, form["desc"]),
+def banner_request(model, report, items, names, form):
+    """배너 요청 하나의 설정 (BannerJob.req). 가격을 적으면 세트 나누기가 자동으로 켜져요 (세트를 찾아야 붙일 수 있어요)."""
+    prices, desc = read_prices(model, report, form["desc"])
+    split = form["split_sets"] == "on" or bool(prices)
+    return {"items": items, "names": names, "desc": desc, "prices": prices,
             "level": S.QUALITY_TO_LEVEL[form["quality"] or "normal"], "effort": form["analysis_effort"],
             "length": form["nail_length"], "shape": form["nail_shape"], "split": split,
             "user_dir": user_tip_dir(split, form["tip_dir"])}
-
-
-def image_response(ctx, img, headers=None):
-    data, mime = ctx.encode_result(img)
-    return Response(data, media_type=mime, headers={"Cache-Control": "no-store", **(headers or {})})
 
 
 def _add_info_routes(app, ctx):
@@ -152,7 +162,7 @@ def _add_info_routes(app, ctx):
     def health():
         da = settings["design_analysis"]
         return S.HealthResponse(model=model.model, complexity=model.complexity,
-                                analysis_model=None if ctx.fake else da["model"], fake=ctx.fake,
+                                analysis_model=da["model"] if da["enabled"] and not ctx.fake else None, fake=ctx.fake,
                                 show_cost=ctx.show_cost, max_designs=settings["banner"]["max_designs"],
                                 scene_count=len(list_scenes()), max_sets=settings["sheet"]["max_sets"],
                                 analysis_effort=da["reasoning_effort"])
@@ -162,54 +172,55 @@ def _add_info_routes(app, ctx):
     def usage():
         return usage_info(model, ctx.show_cost)
 
-    @app.get("/api/scenes", tags=["손 사진"], summary="장면 사진(nailhand) 목록")
+    @app.get("/api/scenes", response_model=list[S.Hand], tags=["손 사진"], summary="장면 사진(nailhand) 목록")
     def scenes():
-        return list_scenes()
+        return [S.Hand(id=x["id"], label=x["label"], url=x["url"]) for x in list_scenes()]
+
+    @app.get("/nailhand/{path:path}", tags=["손 사진"], summary="장면 사진 파일", response_class=FileResponse,
+             responses={200: {"content": {"image/png": {}, "image/jpeg": {}}}, 404: ERR})
+    def scene_file(path: str):
+        p = scene_path(path)
+        if not p:
+            raise UserError(404, "장면 사진이 없어요", "NOT_FOUND")
+        return FileResponse(p)
 
 
 def _add_edit_routes(app, ctx):
     model = ctx.model
 
-    @app.post("/api/recommend_scene", tags=["수정"], summary="다른 장면 템플릿으로 네일 결과 추가 생성")
-    def recommend_scene(image: UploadFile = File(..., description="세트로 나눈 네일 팁 이미지"),
-                        tip_images: list[UploadFile] = File(default=[], description="세트에서 하나씩 잘라낸 원본 팁 "
-                                                                                    "이미지 (같은 이름으로 반복)"),
-                        current_scene_id: str = Form("", max_length=300),
-                        template_id: str = Form("", max_length=300),
-                        used_scene_ids: str = Form("[]", max_length=12000),
-                        desc: str = Form("", max_length=300),
-                        quality: S.Quality = Form("normal"),
-                        analysis_effort: S.Effort = Form(""),
-                        nail_length: S.NailLength = Form("auto"),
-                        nail_shape: S.NailShape = Form("auto")):
+    def image_response(img, headers=None):
+        data, mime = ctx.encode_result(img)
+        return Response(data, media_type=mime, headers={"Cache-Control": "no-store", **(headers or {})})
+
+    @app.post("/api/recommend_scene")
+    def recommend_scene(image: UploadFile = File(...), tip_images: list[UploadFile] = File(default=[]),
+                        current_scene_id: str = Form("", max_length=300), template_id: str = Form("", max_length=300),
+                        used_scene_ids: str = Form("[]", max_length=12000), desc: str = Form("", max_length=300),
+                        quality: S.Quality = Form("normal"), analysis_effort: S.Effort = Form(""),
+                        nail_length: S.NailLength = Form("auto"), nail_shape: S.NailShape = Form("auto")):
         raw, design = read_design(image, model.a.ref_size)
-        tips = read_images_loose(tip_images, result_edit.MAX_TIPS)
-        form = {"current_scene_id": current_scene_id, "template_id": template_id, "used_scene_ids": used_scene_ids,
-                "desc": desc, "quality": quality, "analysis_effort": analysis_effort,
-                "nail_length": nail_length, "nail_shape": nail_shape}
+        if len(tip_images) > result_edit.MAX_TIPS:
+            raise UserError(422, "? ???? ?? 5????.", "INVALID_REQUEST")
+        tips = [read_design(f, model.a.ref_size, saved_tip=True)[1] for f in tip_images]
+        form = dict(current_scene_id=current_scene_id, template_id=template_id, used_scene_ids=used_scene_ids,
+                    desc=desc, quality=quality, analysis_effort=analysis_effort, nail_length=nail_length, nail_shape=nail_shape)
         out, headers = result_edit.recommend_scene(model, raw, design, tips, form)
-        return image_response(ctx, out, headers)
+        return image_response(out, headers)
 
-    @app.post("/api/edit", tags=["수정"], summary="생성 결과 이미지 프롬프트 수정")
-    def edit_result(image: UploadFile = File(..., description="현재 결과 이미지"),
-                    prompt: str = Form(..., min_length=1, max_length=2000, description="이미지 수정 요청")):
+    @app.post("/api/edit")
+    def edit_result(image: UploadFile = File(...), prompt: str = Form(..., min_length=1, max_length=2000)):
         _, current = read_design(image, model.a.ref_size)
-        return image_response(ctx, result_edit.edit_image(model, current, prompt, fake=ctx.fake))
+        return image_response(result_edit.edit_image(model, current, prompt, fake=ctx.fake))
 
-    @app.post("/api/instagram_post", tags=["게시물"], summary="최종 이미지들을 참고해 인스타그램 게시글·해시태그 작성",
-              response_model=S.InstagramPostResponse)
-    def instagram_post(images: list[UploadFile] = File(..., description="사용자가 최종 선택한 결과 이미지들 "
-                                                                        "(같은 이름 images 로 반복)"),
-                       brand: str = Form("", max_length=30),
-                       instagram_id: str = Form("", max_length=40),
-                       business_hours: str = Form("", max_length=100),
+    @app.post("/api/instagram_post", response_model=S.InstagramPostResponse)
+    def instagram_post(images: list[UploadFile] = File(...), brand: str = Form("", max_length=30),
+                       instagram_id: str = Form("", max_length=40), business_hours: str = Form("", max_length=100),
                        booking_link: str = Form("", max_length=200)):
         max_images = max(1, int(ctx.settings["sheet"]["max_sets"]))
         if not 1 <= len(images) <= max_images:
-            raise UserError(422, f"최종 이미지는 1~{max_images}장으로 작성해 주세요.", "INVALID_REQUEST")
+            raise UserError(422, f"?? ???? 1~{max_images}??? ??? ???.", "INVALID_REQUEST")
         pics = [read_design(f, model.a.ref_size)[1] for f in images]
-        profile = instagram.shop_profile(brand, instagram_id, business_hours, booking_link)
-        return instagram.write_post(model, pics, profile, fake=ctx.fake)
+        return instagram.write_post(model, pics, instagram.shop_profile(brand, instagram_id, business_hours, booking_link), fake=ctx.fake)
 
 
 def _add_banner_route(app, ctx):
@@ -219,16 +230,12 @@ def _add_banner_route(app, ctx):
               description="응답은 text/event-stream. split_sets=on 이면 먼저 sets_stage · sets (· price_sheet), "
                           "이어서 결과마다 item(0부터)이 붙은 item_stage -> item_design -> item_partial -> item_banner. "
                           "실패한 결과는 item_error 로 끝나고 나머지는 계속돼요. 모두 끝나면 done. "
-                          "브라우저가 연결을 끊으면(새로 만들기 · 창 닫기) 남은 생성을 멈춰요. "
                           "입력 확인 오류는 일반 JSON 오류로 바로 응답해요.",
               responses={200: {"content": {"text/event-stream": {}}}, 400: ERR, 413: ERR, 422: ERR})
     def banner_stream(
-            request: Request,
             designs: list[UploadFile] = File(..., description="네일 사진 (같은 이름 designs 로 여러 번)"),
-            brand: str = Form("", max_length=30, description="가격표에 표시할 매장명"),
             quality: Optional[S.Quality] = Form(None, description="품질: fast | normal | high. 기본 normal"),
-            desc: str = Form("", max_length=300, description="추가 요청(선택). 가격(예: 6.5만) · 세트 수(예: 총 10세트) · "
-                                                             "위치별 가격(예: 왼쪽 열 3만원)을 적으면 세트마다 가격표"),
+            desc: str = Form("", max_length=300, description="추가 요청(선택). 가격(예: 6.5만)을 적으면 세트마다 가격표"),
             analysis_effort: S.Effort = Form("", description="디자인 인식 Reasoning effort. 빈 값 = settings.yaml"),
             nail_length: S.NailLength = Form("auto", description="손톱 길이: auto | keep | medium | long | extra_long"),
             nail_shape: S.NailShape = Form("auto", description="손톱 모양: auto | almond | oval | round | square | "
@@ -236,12 +243,15 @@ def _add_banner_route(app, ctx):
             split_sets: Literal["", "on", "off"] = Form("", description="on = 사진 1장의 팁 세트마다 1장씩. 빈 값 = off"),
             tip_dir: Literal["", "auto", "up", "down"] = Form("", description="세트 나누기에서 손톱 끝이 향하는 쪽: "
                                                                               "up | down. 빈 값 / auto = AI 가 판단")):
-        form = {"desc": desc, "brand": brand, "quality": quality, "analysis_effort": analysis_effort,
+        form = {"desc": desc, "quality": quality, "analysis_effort": analysis_effort,
                 "nail_length": nail_length, "nail_shape": nail_shape, "split_sets": split_sets, "tip_dir": tip_dir}
-        items = read_designs(designs, ctx.settings["banner"]["max_designs"], model.a.ref_size)
-        job = BannerJob(model, banner_request(model, items, form), ctx.encode_result, ctx.design_out, ctx.show_cost)
+        names = [os.path.basename(f.filename or f"사진{i + 1}") for i, f in enumerate(designs)]
+        report = new_report(model, names, form)
+        req = banner_request(model, report, None, names, form)
+        req["items"] = read_designs(designs, ctx.settings["banner"]["max_designs"], model.a.ref_size)
+        job = BannerJob(model, req, ctx.encode_result, ctx.design_out, ctx.show_cost, report)
         job.start()
-        return StreamingResponse(job.events(request), media_type="text/event-stream",
+        return StreamingResponse(job.events(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 

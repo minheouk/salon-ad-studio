@@ -1,83 +1,130 @@
-"""세트 사진 -> 팁 하나씩 잘라 세운 사진 (1번 = 엄지 ... 5번 = 새끼)."""
+"""세트 사진 -> 팁 하나씩 잘라 세우기."""
 import math
 
-import cv2
-import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
-
+from nailshot.nail_ref import NAIL_REF_USE, apply_tip_shape
 from nailshot.sheet import keep_sheet_up
-from nailshot.tip_clean import (TIP_CUT_COLOR_DIFF, TIP_RERANK_OK, TIP_RERANK_TRIES, TIP_RERANK_WARN, TIP_SURE_RATIO,
-                                TIP_VERIFY_BELOW, _cut_by_circle, measure_recrop, orient_tip, tip_check, tip_clean,
-                                tip_cut_straight, tip_pose, tip_score, tip_shape_mask)
-from nailshot.tip_shape import same_size_tips
-
-BG = (245, 245, 245)        # 팁 둘레를 하얗게 (세트 사진과 같은 느낌)
-TIP_TERRITORY_MARGIN = 0.03  # 팁마다 자기 구역의 경계를 팁 길이의 이만큼 옆 팁 쪽으로 넉넉히 (자기 팁 가장자리가 잘리지 않게)
-TIP_SHAPES = ("pointed", "square", "coffin", "round")
-TIP_MIN_ASPECT = {"short": 0.95}        # 팁 모양으로 인정하는 최소 길이/폭 (기본 1.2 - 짧은 팁 · 엄지는 1.2 보다 뭉툭해요)
-TIP_POINT_RATIO = 1.6         # 양 끝 폭이 이 배 넘게 차이 나면 '뾰족한 팁' (뾰족한 끝 = 손톱 끝)
-TIP_POINT_WEAK = 1.3          # 세트 대부분이 거꾸로였을 때 같이 돌리는 덜 뾰족한 팁의 최소 폭 차이
-TIP_HI_GROWS = (1.3, 1.6)     # 원본에서 다시 자를 때 자르는 범위 배율 - 차례로 넓혀 봐요 (팁이 창 밖으로 나가 직선으로 잘리지 않게)
-TIP_HI_TERR_MARGIN = 0.10     # 원본에서 다시 자를 때 옆 팁과의 경계를 팁 길이의 이만큼 넉넉히 (경계 직선에 잘리지 않게)
-
-
-def _pad(lst, n):
-    lst = list(lst or [None] * n)[:n]
-    return lst + [None] * (n - len(lst))
+from nailshot.tip_clean import (
+    TIP_CLEAN,
+    TIP_CUT_COLOR_DIFF,
+    TIP_MEASURE_ONLY,
+    TIP_RERANK,
+    TIP_RERANK_OK,
+    TIP_RERANK_TRIES,
+    TIP_RERANK_WARN,
+    TIP_SURE_RATIO,
+    TIP_VERIFY,
+    TIP_VERIFY_BELOW,
+    TIP_VERIFY_MAX_MOVE,
+    _cut_by_circle,
+    measure_recrop,
+    orient_tip,
+    tip_check,
+    tip_clean,
+    tip_cut_straight,
+    tip_pose,
+    tip_score,
+    tip_shape_mask,
+)
+from nailshot.tip_decor import DECOR_KINDS, DECOR_PAD, DECOR_SPILL, DECOR_TERR_MARGIN, decor_spill
+from nailshot.tip_shape import TIP_SAME_SIZE, same_size_tips
 
 
 def sort_tip_points(pts, ends=None, bases=None, extras=None):
     """팁 중심점들을 왼쪽 -> 오른쪽(세로줄이면 위 -> 아래)으로 정렬해요. 모델이 준 순서를 믿지 않아요.
-    -> (pts, ends, bases, extras). extras: 팁마다 값이 든 목록들 (폭 등) -> 같이 정렬해요."""
+    ends(팁마다 손톱 끝 점)가 있으면 같이 정렬해서 (pts, ends) 로 돌려줘요.
+    extras: 팁마다 값이 든 목록들 (폭 등) -> 같이 정렬해서 맨 뒤에 붙여 돌려줘요."""
+    if extras is not None:
+        n = len(pts)
+        tagged = [(float(x), float(y)) for x, y in pts]
+        idx_pts, idx_e, idx_b = sort_tip_points(tagged, list(range(n)), bases if bases is not None else [None] * n)
+        order = list(idx_e)                                   # ends 자리에 번호를 넣어 정렬 순서를 알아내요
+        ends = list(ends or [None] * n)[:n] + [None] * max(0, n - len(ends or []))
+        ex = [[(list(e) + [None] * n)[k] for k in order] for e in extras]
+        return idx_pts, [ends[k] for k in order], idx_b, ex
     pts = [(float(x), float(y)) for x, y in pts]
-    n = len(pts)
-    ends, bases = _pad(ends, n), _pad(bases, n)
-    extras = [(list(e) + [None] * n)[:n] for e in (extras or [])]
-    if n >= 2:
+    ends = list(ends or [None] * len(pts))[:len(pts)]
+    ends += [None] * (len(pts) - len(ends))
+    want_bases = bases is not None
+    bases = list(bases or [None] * len(pts))[:len(pts)]
+    bases += [None] * (len(pts) - len(bases))
+    if len(pts) >= 2:
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
         horizontal = (max(xs) - min(xs)) >= (max(ys) - min(ys))
-        idx = sorted(range(n), key=(lambda k: (pts[k][0], pts[k][1])) if horizontal else (lambda k: (pts[k][1], pts[k][0])))
+        idx = sorted(range(len(pts)), key=(lambda k: (pts[k][0], pts[k][1])) if horizontal else (lambda k: (pts[k][1], pts[k][0])))
         pts, ends, bases = [pts[k] for k in idx], [ends[k] for k in idx], [bases[k] for k in idx]
-        extras = [[e[k] for k in idx] for e in extras]
-    return pts, ends, bases, extras
+    return (pts, ends, bases) if want_bases else (pts, ends)
+
+
+TIP_SHEET_UP = True       # 세트 사진에 세로로(세로에서 45도 안) 놓인 팁은 사진 위쪽 끝 = 손톱 끝(tip), 아래쪽 끝 = 손톱 뿌리(base).
 
 
 def _upright(vx, vy, deg=45):
     """방향 (vx, vy) 가 세로에서 deg 도 안이면 True."""
+    import math
     return abs(vy) >= math.cos(math.radians(deg)) * (math.hypot(vx, vy) or 1.0)
 
 
-def _up(d):
-    """세로 방향 d 를 위쪽(-y)으로"""
-    return (d[0], d[1]) if d[1] < 0 else (-d[0], -d[1])
+TIP_TERRITORY = True        # 팁마다 '자기 구역'(옆 팁보다 자기 팁 축에 더 가까운 곳)만 써요 -> 붙어 놓인 옆 팁 조각이 섞이지 않게
 
+TIP_POSE_SIZE_CHECK = True  # 팁 모양으로 잰 크기를 luna 크기와 대조해요 (판 · 그림자까지 팁으로 잡은 모양은 안 써요)
 
-def _flip_to(v, ref):
-    """v 를 ref 쪽으로 (ref 가 없으면 그대로)"""
-    if ref and v[0] * ref[0] + v[1] * ref[1] < 0:
-        return -v[0], -v[1]
-    return v
+TIP_POSE_MAX_WIDTH = 1.3    # 잰 팁 폭이 luna 팁 폭의 이 배를 넘으면 그 모양은 안 써요 (점 기준으로 잘라요)
+
+TIP_POSE_MAX_LEN = 1.2      # 잰 팁 길이가 세트 팁 길이(luna · 행 확인)의 이 배를 넘으면 그 모양은 안 써요
+
+TIP_TERRITORY_MARGIN = 0.03 # 구역 경계를 팁 길이의 이만큼 옆 팁 쪽으로 넉넉히 (자기 팁 가장자리가 잘리지 않게)
+
+TIP_SHAPE_AWARE = True      # luna 가 본 세트의 팁 모양(shape) · 길이(length)에 맞춰 팁 따기 기준을 바꿔요 (끄면 예전 그대로)
+
+TIP_SHAPES = ("pointed", "square", "coffin", "round")
+
+TIP_MIN_ASPECT = {"short": 0.95}        # 팁 모양으로 인정하는 최소 길이/폭 (기본 1.2 - 짧은 팁 · 엄지는 1.2 보다 뭉툭해요)
 
 
 def tip_set_shape(hints):
-    """세트 hints -> (luna 가 본 팁 모양 또는 None, 길이 또는 None)."""
+    """세트 hints -> (shape 또는 None, length 또는 None). TIP_SHAPE_AWARE 가 꺼져 있으면 (None, None)."""
+    if not TIP_SHAPE_AWARE:
+        return None, None
     h = hints or {}
-    s = h.get("shape") if h.get("shape") in TIP_SHAPES else ("pointed" if h.get("pointed") else None)
-    ln = h.get("length") if h.get("length") in ("short", "medium", "long") else None
+    # 팁 자르기는 luna 가 실제로 본 모양 · 길이로 (표본 이름은 표본에 맞춘 값이라 짧은 팁도 medium 이 될 수 있어요)
+    shape, length = h.get("luna_shape") or h.get("shape"), h.get("luna_length") or h.get("length")
+    s = shape if shape in TIP_SHAPES else ("pointed" if h.get("pointed") else None)
+    ln = length if length in ("short", "medium", "long") else None
     return s, ln
 
 
-def prune_extra_tips(pts, ends, bases, wids, refs, max_tips=5):
-    """팁 점이 max_tips 보다 많으면 (3D 리본 · 캐릭터 파츠를 팁 하나로 잘못 봄 등) 가장 붙어 있는 두 점 중
-    줄(팁 중심선)에서 더 벗어난 점(같으면 폭이 좁은 점)을 하나씩 빼요. 모두 왼쪽 -> 오른쪽 정렬된 목록."""
+PRUNE_INNER_GAP = 0.6   # 가장 좁은 팁 간격이 보통 간격(중앙값)의 이 비율보다 좁으면 '팁 안의 3D 파츠를 팁으로 잘못 봄'
+
+
+def prune_extra_tips(pts, ends, bases, wids, refs, max_tips=5, size=None):
+    """팁 점이 max_tips 보다 많으면 줄여요. 모두 왼쪽 -> 오른쪽 정렬된 목록.
+    ① 팁 간격이 고르면 (= 세트 사진 가장자리에 옆 세트의 팁이 걸린 것): 세트 사진 가운데에 가장 가까운
+       연속된 max_tips 개만 남기고 양 끝의 점을 빼요 (진짜 팁을 빼지 않게)
+    ② 바로 옆 팁과 유난히 붙어 있는 점이 있으면 (3D 리본 · 캐릭터 파츠를 팁 하나로 잘못 봄 등): 가장 붙어 있는 두 점 중
+       줄(팁 중심선)에서 더 벗어난 점(같으면 폭이 좁은 점)을 하나씩 빼요."""
+    import math
     pts, ends, bases, wids, refs = list(pts), list(ends), list(bases), list(wids), list(refs)
     dropped = []
+    while size and len(pts) > max_tips:
+        n_ = len(pts)
+        gaps = sorted(math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]) for k in range(n_ - 1))
+        if gaps[0] < PRUNE_INNER_GAP * gaps[len(gaps) // 2]:
+            break                                                  # 붙어 있는 점이 있어요 -> ②
+        cx, cy = size[0] / 2.0, size[1] / 2.0
+        horiz = abs(pts[-1][0] - pts[0][0]) >= abs(pts[-1][1] - pts[0][1])
+        mid = lambda s: (sum(p[0] for p in pts[s:s + max_tips]) / max_tips - cx) if horiz \
+            else (sum(p[1] for p in pts[s:s + max_tips]) / max_tips - cy)
+        start = min(range(n_ - max_tips + 1), key=lambda s: abs(mid(s)))
+        keep = set(range(start, start + max_tips))
+        gone = [j for j in range(n_) if j not in keep]
+        for lst in (pts, ends, bases, wids, refs):
+            lst[:] = [v for j, v in enumerate(lst) if j in keep or j >= n_]
+        print(f"  [팁 개수] 팁이 {n_}개 잡혔는데 간격이 고르게 떨어져 있어서, 세트 사진 가장자리의 "
+              f"{', '.join(str(j + 1) for j in gone)}번째 점(옆 세트 팁)을 뺐어요")
     while len(pts) > max_tips:
         n_ = len(pts)
-        mx = sum(p[0] for p in pts) / n_
-        my = sum(p[1] for p in pts) / n_
-        sxx = sum((p[0] - mx) ** 2 for p in pts)
-        syy = sum((p[1] - my) ** 2 for p in pts)
+        mx = sum(p[0] for p in pts) / n_; my = sum(p[1] for p in pts) / n_
+        sxx = sum((p[0] - mx) ** 2 for p in pts); syy = sum((p[1] - my) ** 2 for p in pts)
         sxy = sum((p[0] - mx) * (p[1] - my) for p in pts)
         th = 0.5 * math.atan2(2 * sxy, sxx - syy)
         nx, ny = -math.sin(th), math.cos(th)                       # 줄에 수직인 방향
@@ -97,8 +144,19 @@ def prune_extra_tips(pts, ends, bases, wids, refs, max_tips=5):
     return pts, ends, bases, wids, refs
 
 
-def _axis_seg(x, y, e, b):
-    """팁 축(뿌리 점 ~ 끝 점, 없으면 중심점)"""
+def _up(d):
+    """방향 d 를 위쪽(사진 y 가 줄어드는 쪽)으로."""
+    return (d[0], d[1]) if d[1] < 0 else (-d[0], -d[1])
+
+
+def _flip_toward(v, ref):
+    """v 를 ref 쪽으로 (반대 방향이면 뒤집어요). ref 가 없으면 그대로."""
+    return (-v[0], -v[1]) if ref and v[0] * ref[0] + v[1] * ref[1] < 0 else v
+
+
+def _axis_seg(pt, e, b):
+    """팁 축 (끝 점, 뿌리 점). 뿌리가 없으면 중심의 반대쪽, 끝도 없으면 중심 한 점."""
+    x, y = pt
     if e and b:
         return (float(e[0]), float(e[1])), (float(b[0]), float(b[1]))
     if e:
@@ -107,6 +165,8 @@ def _axis_seg(x, y, e, b):
 
 
 def _seg_dist(s, xx, yy):
+    """점들(xx, yy)에서 선분 s 까지의 거리."""
+    import numpy as np
     (ax, ay), (bx, by) = s
     dx, dy = bx - ax, by - ay
     n = dx * dx + dy * dy
@@ -114,29 +174,28 @@ def _seg_dist(s, xx, yy):
     return np.hypot(xx - (ax + u * dx), yy - (ay + u * dy))
 
 
-def _upscale(t):
-    """작은 팁 사진은 높이 512 로 키워요 (장식이 뭉개지지 않게) -> (사진, 배율)"""
-    box, f = t.info.get("tip_box"), 512 / t.height
-    cr_ = t.info.get("cut_rect")
-    t = t.resize((max(1, round(t.width * f)), 512), Image.LANCZOS)
-    if box:
-        t.info["tip_box"] = tuple(v * f for v in box)
-    if cr_:
-        t.info["cut_rect"] = tuple(v * f for v in cr_)
-    return t, f
+def _scale_info(t, f, keys=("tip_box", "cut_rect")):
+    for key in keys:
+        v = t.info.get(key)
+        if v:
+            t.info[key] = tuple(x * f for x in v)
 
 
 class _Cropper:
-    """세트 사진 1장의 팁 위치 정보 + 팁마다 잰 모양. make(k) 로 k번 팁 후보를 잘라요."""
+    """tip_crops 한 번의 상태 (세트 사진 · 팁 점 · 팁마다 구역과 모양)."""
+
+    BG = (245, 245, 245)
 
     def __init__(self, img, hints, max_tips):
+        from PIL import Image
         h = hints or {}
-        pts, ends, bases, (wids, refs) = sort_tip_points(h.get("pts") or [], h.get("ends"), h.get("bases") or [],
-                                                         extras=[h.get("wids") or [], h.get("refs") or []])
-        self.L = L = float(h.get("len") or 0)
+        self.pts, self.ends, self.bases, (self.wids, self.refs) = sort_tip_points(
+            h.get("pts") or [], h.get("ends"), h.get("bases") or [], extras=[h.get("wids") or [], h.get("refs") or []])
+        self.L = float(h.get("len") or 0)
         self.pointed_set = bool(h.get("pointed"))   # luna: 뾰족한 세트 -> 뾰족한 끝이 무조건 손톱 끝 (아래를 향해도)
-        self.user_up = bool(h.get("user_up"))       # 사용자가 손톱 끝 방향을 정했어요 -> 사진 위 = 손톱 끝
-        self.ok = len(pts) >= 2 and L > 4
+        self.user_up = bool(h.get("user_up"))       # 사용자가 손톱 끝 방향을 정했어요 -> 사진 위 = 손톱 끝 (자동 판단 안 씀)
+        self.layouts = [L for L in (h.get("layouts") or []) if L and L[1] is not None]   # luna 팁별 디자인 배치 (세트 확인)
+        self.ok = len(self.pts) >= 2 and self.L > 4
         if not self.ok:
             return
         self.shape, self.tlen = tip_set_shape(hints)          # 세트의 팁 모양 · 길이 (luna) -> 모양에 맞는 기준으로 따요
@@ -144,30 +203,42 @@ class _Cropper:
         self.terr_margin = float(h.get("terr_margin") or TIP_TERRITORY_MARGIN)
         self.img_scale = float(h.get("img_scale") or 1.0)   # 이 사진이 세트 사진의 몇 배인지 (원본에서 다시 자를 때)
         self.no_luna_len = bool(h.get("no_luna_len"))   # luna 길이를 점수 · 늘리기에 쓰지 않아요 (원본에서 다시 자를 때)
+        self.min_aspect = TIP_MIN_ASPECT.get(self.tlen, 1.2)
         if self.shape or self.tlen:
             print(f"  [팁 모양] 세트: {self.shape or '?'} / {self.tlen or '?'}")
         self.img = img.convert("RGB")
         self.W, self.H = self.img.size
-        inside = lambda q: None if q is None else (min(max(float(q[0]), 0.0), self.W - 1.0),
-                                                   min(max(float(q[1]), 0.0), self.H - 1.0))
-        pts, ends, bases = [inside(q) for q in pts], [inside(q) for q in ends], [inside(q) for q in bases]
-        if len(pts) > max_tips:
-            pts, ends, bases, wids, refs = prune_extra_tips(pts, ends, bases, wids, refs, max_tips)
-        self.pts, self.ends, self.bases, self.wids, self.refs = pts, ends, bases, wids, refs
-        self.faded = Image.blend(self.img, Image.new("RGB", (self.W, self.H), BG), 0.85)
+        self._clip_points(max_tips)
+        self.faded = Image.blend(self.img, Image.new("RGB", (self.W, self.H), self.BG), 0.85)   # 팁 둘레를 하얗게
+        import numpy as np
         self.arr = np.asarray(self.img)
-        # 팁마다 자기 구역: 팁 축이 옆 팁 축보다 가까운 곳 -> 붙어 놓인 옆 팁 조각이 섞이지 않게
-        self.segs = [_axis_seg(x, y, ends[k], bases[k]) for k, (x, y) in enumerate(pts)]
-        self.terr = [self.territory(k, self.tbox(x, y)) for k, (x, y) in enumerate(pts)]
-        self.measure_poses(TIP_MIN_ASPECT.get(self.tlen, 1.2))
+        # 팁마다 자기 구역: 팁 축(뿌리 점 ~ 끝 점, 없으면 중심점)이 옆 팁 축보다 가까운 곳
+        self.segs = [_axis_seg(p, self.ends[k], self.bases[k]) for k, p in enumerate(self.pts)]
+        self.terr = [self.territory(k, self.tbox(x, y)) if TIP_TERRITORY and len(self.pts) >= 2 else None
+                     for k, (x, y) in enumerate(self.pts)]
+        self.poses, self.bgs = self._measure_poses()
+        # 세트 방향 = 좁은 끝이 확실한 팁들의 손톱 끝 방향 합
+        sx = sum(p["vx"] for p in self.poses if p and p["ratio"] >= TIP_SURE_RATIO)
+        sy = sum(p["vy"] for p in self.poses if p and p["ratio"] >= TIP_SURE_RATIO)
+        self.set_dir = (sx, sy) if math.hypot(sx, sy) > 1e-6 else None
 
-    # ------------------------------------------------------------------ 구역 · 모양 재기
-    def tbox(self, x, y):
-        R = 1.6 * self.L
-        return int(max(0, x - R)), int(max(0, y - R)), int(min(self.W, x + R)), int(min(self.H, y + R))
+    def _clip_points(self, max_tips):
+        W, H = self.W, self.H
 
-    def territory(self, k, box):
-        """box(x0, y0, x1, y1) 안에서 k번 팁의 구역 (bool 배열)"""
+        def inside(q):            # 인식 모델 점이 사진 밖으로 나가도 사진 안으로 (자르기 오류 방지)
+            return None if q is None else (min(max(float(q[0]), 0.0), W - 1.0), min(max(float(q[1]), 0.0), H - 1.0))
+        pts, ends, bases = [inside(q) for q in self.pts], [inside(q) for q in self.ends], [inside(q) for q in self.bases]
+        wids, refs = self.wids, self.refs
+        if len(pts) > max_tips:
+            pts, ends, bases, wids, refs = prune_extra_tips(pts, ends, bases, wids, refs, max_tips, size=(W, H))
+        self.pts, self.ends, self.bases = pts[:max_tips], ends[:max_tips], bases[:max_tips]
+        self.wids, self.refs = wids[:max_tips], refs[:max_tips]
+
+    # ------------------------------------------------------------------ 구역 · 배경
+    def territory(self, k, box, margin=None, edge=False):
+        """box(x0, y0, x1, y1) 안에서 k번 팁의 구역 (bool 배열). margin = 옆 팁 쪽으로 넉넉히 (팁 길이 비율)
+        edge = 맨 끝 팁의 바깥쪽에도 같은 간격으로 가상의 옆 팁을 둬요 (바깥쪽 판 · 글자 · 배경까지 구역이 열리지 않게)"""
+        import numpy as np
         x0, y0, x1, y1 = box
         yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
         own = _seg_dist(self.segs[k], xx, yy)
@@ -175,67 +246,97 @@ class _Cropper:
         for j in range(len(self.segs)):
             if j != k:
                 other = np.minimum(other, _seg_dist(self.segs[j], xx, yy))
-        return own <= other + self.terr_margin * self.L
+        for sg in (self._edge_segs(k) if edge else []):
+            other = np.minimum(other, _seg_dist(sg, xx, yy))
+        return own <= other + (self.terr_margin if margin is None else margin) * self.L
 
-    def own_image(self, k):
-        """k번 팁 구역 밖(옆 팁)을 하얗게 흐린 세트 사진"""
+    def _edge_segs(self, k):
+        """맨 왼쪽 · 맨 오른쪽 팁의 바깥쪽 가상 옆 팁 축 (팁 간격의 가운데 값만큼 옮긴 자기 축)"""
+        n = len(self.pts)
+        if n < 2 or 0 < k < n - 1:
+            return []
+        steps = sorted(((self.pts[j + 1][0] - self.pts[j][0], self.pts[j + 1][1] - self.pts[j][1]) for j in range(n - 1)),
+                       key=lambda v: math.hypot(*v))
+        dx, dy = steps[len(steps) // 2]
+        sgn = -1.0 if k == 0 else 1.0
+        (ax, ay), (bx, by) = self.segs[k]
+        return [((ax + sgn * dx, ay + sgn * dy), (bx + sgn * dx, by + sgn * dy))]
+
+    def tbox(self, x, y):
+        R = 1.6 * self.L
+        return (int(max(0, x - R)), int(max(0, y - R)), int(min(self.W, x + R)), int(min(self.H, y + R)))
+
+    def own_image(self, k, extra=None):
+        """k번 팁 구역 밖(옆 팁)을 하얗게 흐린 세트 사진. extra = 구역에 더할 곳 (튀어나온 장식 - 옆 팁 쪽이어도 흐리지 않게)"""
+        import numpy as np
+        from PIL import Image, ImageFilter
+        if self.terr[k] is None:
+            return self.img
         box = self.tbox(*self.pts[k])
-        m = Image.fromarray(self.terr[k].astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(max(1.0, 0.015 * self.L)))
+        terr = self.terr[k] if extra is None or extra.shape != self.terr[k].shape else (self.terr[k] | extra)
+        m = Image.fromarray(terr.astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(max(1.0, 0.015 * self.L)))
         im2 = self.img.copy()
         im2.paste(Image.composite(self.img.crop(box), self.faded.crop(box), m), box[:2])
         return im2
 
     def local_bg(self, x, y, R):
         """팁 둘레(반지름 R 원 위)의 배경색 - 모양을 잴 때 원 밖을 이 색으로 채워요 (회색 · 색 배경 사진도 OK)"""
+        import numpy as np
         a = np.linspace(0, 2 * math.pi, 180, endpoint=False)
         xs = np.clip((x + R * np.cos(a)).astype(int), 0, self.W - 1)
         ys = np.clip((y + R * np.sin(a)).astype(int), 0, self.H - 1)
         return tuple(int(v) for v in np.median(self.arr[ys, xs], axis=0))
 
-    def pose_at(self, k, min_aspect):
-        """k번 팁 중심 둘레 원 안에서 팁 모양을 재요 -> (모양 또는 None, 둘레 배경색)"""
+    # ------------------------------------------------------------------ ① 팁마다 모양 재기
+    def _pose_at(self, k, bg):
+        """팁 중심 둘레 원 안에서 팁 모양을 따서 긴 축 · 좁은 끝 -> pose 또는 None"""
+        import numpy as np
+        from PIL import Image, ImageDraw
         x, y = self.pts[k]
-        W, H, R = self.W, self.H, 0.75 * self.L
-        bg = self.local_bg(x, y, R)
-        circ = Image.new("L", (W, H), 0)
+        R = 0.75 * self.L
+        circ = Image.new("L", (self.W, self.H), 0)
         ImageDraw.Draw(circ).ellipse((x - R, y - R, x + R, y + R), fill=255)
-        ca = np.array(circ)                    # 옆 팁 구역은 배경색으로 (옆 팁과 한 덩어리로 재지 않게)
-        tb = self.tbox(x, y)
-        ca[tb[1]:tb[3], tb[0]:tb[2]][~self.terr[k]] = 0
-        circ = Image.fromarray(ca)
-        box = (int(max(0, x - R - 4)), int(max(0, y - R - 4)), int(min(W, x + R + 4)), int(min(H, y + R + 4)))
-        mk = tip_shape_mask(Image.composite(self.img, Image.new("RGB", (W, H), bg), circ).crop(box))
+        if self.terr[k] is not None:           # 옆 팁 구역은 배경색으로 (옆 팁과 한 덩어리로 재지 않게)
+            ca = np.array(circ)
+            tb = self.tbox(x, y)
+            sub = ca[tb[1]:tb[3], tb[0]:tb[2]]
+            sub[~self.terr[k]] = 0
+            circ = Image.fromarray(ca)
+        box = (int(max(0, x - R - 4)), int(max(0, y - R - 4)), int(min(self.W, x + R + 4)), int(min(self.H, y + R + 4)))
+        mk = tip_shape_mask(Image.composite(self.img, Image.new("RGB", (self.W, self.H), bg), circ).crop(box))
         p = tip_pose(mk)
-        if p and (p["length"] < min_aspect * p["width"] or p["length"] > 1.7 * self.L
-                  or _cut_by_circle(mk, x - box[0], y - box[1], R)):
-            return None, bg            # 팁 하나의 모양이 아니에요 (옆 팁과 붙은 덩어리, 원 밖으로 이어짐 등)
+        if p and (p["length"] < self.min_aspect * p["width"] or p["length"] > 1.7 * self.L
+                  or _cut_by_circle(mk, x - box[0], y - box[1], R) or self._pose_too_big(k, p)):
+            return None                     # 팁 하나의 모양이 아니에요 (옆 팁과 붙은 덩어리, 원 밖으로 이어짐 등)
         if p:
             p["gx"] += box[0]
             p["gy"] += box[1]
-        return p, bg
+        return p
 
-    def measure_poses(self, min_aspect):
-        self.poses, self.bgs = [], []
-        for k in range(len(self.pts)):
-            p, bg = self.pose_at(k, min_aspect)
-            self.poses.append(p)
-            self.bgs.append(bg)
+    def _pose_too_big(self, k, p):
+        """잰 팁 모양이 luna 크기보다 많이 크면 판 · 그림자 음영까지 팁으로 잡은 거예요 (그 크기 · 기울기로 자르면 판이 비쳐요)"""
+        if not TIP_POSE_SIZE_CHECK:
+            return False
+        w = float(self.wids[k] or 0)
+        return (w > 0 and p["width"] > TIP_POSE_MAX_WIDTH * w) or p["length"] > TIP_POSE_MAX_LEN * self.L
+
+    def _measure_poses(self):
+        bgs = [self.local_bg(x, y, 0.75 * self.L) for x, y in self.pts]
+        poses = [self._pose_at(k, bgs[k]) for k in range(len(self.pts))]
         # 긴 축이 같은 세트의 다른 팁들과 45도 넘게 다르면 잘못 딴 모양으로 봐요 (세트의 팁들은 거의 나란해요)
-        for k, p in enumerate(self.poses):
-            others = [q for j, q in enumerate(self.poses) if q and j != k]
+        for k, p in enumerate(poses):
+            others = [q for j, q in enumerate(poses) if q and j != k]
             if p and len(others) >= 2:
                 near = sorted(abs(p["vx"] * q["vx"] + p["vy"] * q["vy"]) for q in others)[len(others) // 2]
                 if near < math.cos(math.radians(45)):
-                    self.poses[k] = None
-        # 세트 방향 = 좁은 끝이 확실한 팁들의 손톱 끝 방향 합
-        sx = sum(p["vx"] for p in self.poses if p and p["ratio"] >= TIP_SURE_RATIO)
-        sy = sum(p["vy"] for p in self.poses if p and p["ratio"] >= TIP_SURE_RATIO)
-        self.set_dir = (sx, sy) if math.hypot(sx, sy) > 1e-6 else None
+                    poses[k] = None
+        return poses, bgs
 
     # ------------------------------------------------------------------ 자르기
-    def cut(self, src, fsrc, cx, cy, hw, hh, blur, bg=BG, inner=None):
+    def cut(self, src, fsrc, cx, cy, hw, hh, blur, bg=None, inner=None):
         """(cx, cy) 둘레 hw x hh 만 또렷하게, 둘레(옆 팁 · 판)는 부드럽게 하얗게 -> (잘라낸 사진, 모양 재기용 사진)
-        inner: 팁 자체의 반폭 · 반길이 -> 잘라낸 사진 안에서 팁이 차지하는 상자를 info["tip_box"] 로 들고 가요"""
+        inner: 팁 자체의 반폭 · 반길이 -> 잘라낸 사진 안에서 팁이 차지하는 상자를 info["tip_box"] 로 들고 가요 (붙일 때 씀)"""
+        from PIL import Image, ImageDraw, ImageFilter
         W, H = self.W, self.H
         px, py = hw * 1.25, hh * 1.12
         box = (int(max(0, cx - px)), int(max(0, cy - py)), int(min(W, cx + px)), int(min(H, cy + py)))
@@ -251,121 +352,214 @@ class _Cropper:
         # 또렷하게 남긴 창 (이 밖은 하얗게 흐림) - 팁이 이 창 끝에 닿으면 직선으로 잘린 거예요
         one.info["cut_rect"] = (max(0.0, cx - hw - box[0]), max(0.0, cy - hh - box[1]),
                                 min(bw, cx + hw - box[0]), min(bh, cy + hh - box[1]))
-        seg = Image.composite(src, Image.new("RGB", (W, H), bg), m).crop(box)
+        seg = Image.composite(src, Image.new("RGB", (W, H), bg or self.BG), m).crop(box)
         return one, seg
 
-    def turned(self, deg, cx, cy, base):
+    def turned(self, deg, cx, cy, base=None):
+        from PIL import Image
+        base = base or self.img
         if abs(((deg + 180) % 360) - 180) <= 1:
             return base, self.faded
-        return (base.rotate(deg, resample=Image.BICUBIC, center=(cx, cy), fillcolor=BG),
-                self.faded.rotate(deg, resample=Image.BICUBIC, center=(cx, cy), fillcolor=BG))
+        return (base.rotate(deg, resample=Image.BICUBIC, center=(cx, cy), fillcolor=self.BG),
+                self.faded.rotate(deg, resample=Image.BICUBIC, center=(cx, cy), fillcolor=self.BG))
 
-    def pose_axis(self, p, model_dir):
-        """팁 모양으로 잰 축 -> (믿을 수 있는 모양 또는 None, 세로로 놓인 팁인지).
-        끝 · 뿌리는 luna 대로. 팁 모양의 긴 축은 기울기를 정확히 맞추는 데만 써요"""
-        up = _upright(p["vx"], p["vy"])
-        sheet_up = up and (self.user_up or not self.pointed_set)
-        if self.user_up and not sheet_up:
-            return None, False                 # 사용자 방향 = 위인데 팁 모양 축이 누워 있으면 잘못 딴 모양
-        if model_dir and not sheet_up:
-            mn = math.hypot(*model_dir)
-            mx, my = model_dir[0] / mn, model_dir[1] / mn
-            if abs(p["vx"] * mx + p["vy"] * my) < math.cos(math.radians(35)):
-                p = dict(p, vx=mx, vy=my)          # 모양 축이 luna 방향과 많이 다르면 luna 방향 그대로
-        return p, sheet_up
+    # ------------------------------------------------------------------ 손톱 끝 방향
+    @staticmethod
+    def _align_to_model(p, model_dir):
+        """끝 · 뿌리는 luna 대로. 팁 모양의 긴 축은 기울기를 정확히 맞추는 데만 써요"""
+        mn = math.hypot(*model_dir)
+        mx, my = model_dir[0] / mn, model_dir[1] / mn
+        if abs(p["vx"] * mx + p["vy"] * my) < math.cos(math.radians(35)):
+            return dict(p, vx=mx, vy=my)          # 모양 축이 luna 방향과 많이 다르면 luna 방향 그대로
+        return p
 
-    def pose_dir(self, p, model_dir):
-        """-> (모양 또는 None, 손톱 끝 방향 (vx, vy))"""
-        p, sheet_up = self.pose_axis(p, model_dir)
+    def _pose_dir(self, p, model_dir):
+        """팁 모양으로 잰 축 -> 손톱 끝 방향 (vx, vy). 모양을 믿을 수 없으면 None."""
         if p is None:
-            return None, None
+            return None
+        sheet_up = _upright(p["vx"], p["vy"]) and ((TIP_SHEET_UP and not self.pointed_set) or self.user_up)
+        if sheet_up:                                   # 세로로 놓인 팁: 사진 위쪽 끝 = 손톱 끝 (기울기만 팁 모양대로)
+            return _up((p["vx"], p["vy"]))
+        if self.user_up:
+            return None                               # 사용자 방향 = 위인데 팁 모양 축이 누워 있으면 잘못 딴 모양 -> ② 로
+        if model_dir:
+            p = self._align_to_model(p, model_dir)
         v = (p["vx"], p["vy"])
-        if sheet_up:                   # 세로로 놓인 팁: 사진 위쪽 끝 = 손톱 끝 (기울기만 팁 모양대로)
-            return p, _up(v)
-        if self.pointed_set:           # 뾰족한 세트: 좁은 끝(뾰족한 끝) = 손톱 끝. 애매하면 luna 끝 점 쪽
-            return p, (_flip_to(v, model_dir) if p["ratio"] < TIP_SURE_RATIO else v)
-        if model_dir:                  # 손톱 끝 쪽 = luna 가 정한 쪽
-            v = _flip_to(v, model_dir)
-        elif p["ratio"] < TIP_SURE_RATIO:          # luna 방향이 없고 좁은 끝이 애매하면 세트 방향
-            v = _flip_to(v, self.set_dir)
-        return p, keep_sheet_up(*v)             # 위아래는 세트 사진에 놓인 그대로 (뒤집지 않아요)
+        if self.pointed_set:                           # 뾰족한 세트: 좁은 끝(뾰족한 끝) = 손톱 끝. 애매하면 luna 끝 점 쪽
+            return _flip_toward(v, model_dir) if p["ratio"] < TIP_SURE_RATIO else v
+        if model_dir:                                  # 손톱 끝 쪽 = luna 가 정한 쪽
+            v = _flip_toward(v, model_dir)
+        elif p["ratio"] < TIP_SURE_RATIO:              # luna 방향이 없고 좁은 끝이 애매하면 세트 방향
+            v = _flip_toward(v, self.set_dir)
+        return keep_sheet_up(*v)                       # 위아래는 세트 사진에 놓인 그대로 (뒤집지 않아요)
 
-    def cut_by_pose(self, p, v, grow, mine):
+    def _point_dir(self, model_dir):
+        """모양을 못 땄을 때: 인식 모델의 손톱 끝 점 -> 없으면 세트 방향"""
+        d = model_dir or self.set_dir
+        if self.user_up:                               # 사용자 방향: 위 = 손톱 끝 (기울기만 luna 점대로, 45도 안)
+            return (0.0, -1.0) if d is None or not _upright(*d) else _up(d)
+        if self.pointed_set and d:                     # 뾰족한 세트: luna 끝 점(뾰족한 끝) 방향 그대로
+            return d
+        if TIP_SHEET_UP and (d is None or _upright(*d)):     # 세로로 놓인 팁: 사진 위쪽 끝 = 손톱 끝
+            d = (0.0, -1.0) if d is None else _up(d)
+        return keep_sheet_up(*d) if d else None        # 위아래는 세트 사진에 놓인 그대로 (뒤집지 않아요)
+
+    def _model_dir(self, k):
+        """luna 가 인식한 방향: 손톱 뿌리(b) -> 손톱 끝(e). 뿌리가 없으면 중심 -> 끝"""
+        x, y = self.pts[k]
+        e, b = self.ends[k], self.bases[k]
+        o = b if b and e and math.hypot(e[0] - b[0], e[1] - b[1]) > 1 else (x, y)
+        return (e[0] - o[0], e[1] - o[1]) if e and math.hypot(e[0] - o[0], e[1] - o[1]) > 1 else None
+
+    # ------------------------------------------------------------------ 팁 후보 하나
+    def _cut_by_pose(self, p, v, mine, grow, reach=0.0):
+        """reach = 튀어나온 장식 끝까지 거리 (있으면 그만큼 옆으로 넓게)"""
         L = self.L
         deg = math.degrees(math.atan2(v[1], v[0])) + 90.0       # 손톱 끝 방향 -> 위
         src, fsrc = self.turned(deg, p["gx"], p["gy"], mine)
-        hw = max(0.5 * p["width"] * 1.35, 0.2 * L) * grow
+        hw = max(0.5 * p["width"] * 1.35, 0.2 * L, reach * DECOR_PAD) * grow
         hh = max(0.5 * p["length"] * 1.12 + 0.04 * L, 0.58 * L) * grow   # 투명한 끝까지 여유 있게
         t, _ = self.cut(src, fsrc, p["gx"], p["gy"], hw, hh, max(1.5, L * 0.02),
                         inner=(0.5 * p["width"], 0.5 * p["length"]))
         return t
 
-    def fallback_dir(self, d):
-        """모양을 못 땄을 때 세울 방향: 인식 모델의 손톱 끝 점 -> 없으면 세트 방향"""
-        if self.user_up:                   # 사용자 방향: 위 = 손톱 끝 (기울기만 luna 점대로, 45도 안)
-            return (0.0, -1.0) if d is None or not _upright(*d) else _up(d)
-        if self.pointed_set and d:         # 뾰족한 세트: luna 끝 점(뾰족한 끝) 방향 그대로
-            return d
-        if d is None or _upright(*d):      # 세로로 놓인 팁: 사진 위쪽 끝 = 손톱 끝
-            d = (0.0, -1.0) if d is None else _up(d)
-        return keep_sheet_up(*d)           # 위아래는 세트 사진에 놓인 그대로 (뒤집지 않아요)
-
-    def cut_by_points(self, k, model_dir, grow, mine):
-        L, (x, y) = self.L, self.pts[k]
-        d = self.fallback_dir(model_dir or self.set_dir)
+    def _cut_by_points(self, k, model_dir, mine, grow, reach=0.0):
+        """② 모양을 못 땄으면: 인식 모델의 손톱 끝 점 -> 없으면 세트 방향으로 세우고, 같은 규칙으로 한 번 더 확인"""
+        x, y = self.pts[k]
+        L = self.L
+        d = self._point_dir(model_dir)
         src, fsrc = self.turned(math.degrees(math.atan2(d[1], d[0])) + 90.0, x, y, mine) if d else (mine, self.faded)
         gaps = [math.hypot(self.pts[j][0] - x, self.pts[j][1] - y) for j in (k - 1, k + 1) if 0 <= j < len(self.pts)]
-        hw = max(0.30 * L, 0.5 * min(gaps) if gaps else 0.4 * L) * grow
-        # 팁이 있을 법한 상자: 폭은 luna 가 잰 팁 폭 (없으면 옆 팁 간격), 길이는 자르는 범위 배율만큼 여유
-        iw_ = 0.55 * float(self.wids[k]) if self.wids[k] else 0.8 * hw / grow
+        hw0 = max(0.30 * L, 0.5 * min(gaps) if gaps else 0.4 * L) * grow
+        hw = max(hw0, reach * DECOR_PAD * grow)              # 튀어나온 장식이 있으면 옆으로 장식 끝까지
+        # 팁이 있을 법한 상자: 폭은 luna 가 잰 팁 폭 (없으면 예전처럼 옆 팁 간격), 길이는 자르는 범위 배율만큼 여유
+        iw_ = 0.55 * float(self.wids[k]) if self.wids[k] else 0.8 * hw0 / grow
         one, seg = self.cut(src, fsrc, x, y, hw, 0.66 * L * grow, max(1.5, L * 0.03), self.bgs[k],
-                            inner=(min(iw_, 0.8 * hw), 0.5 * L * self.grow0))
+                            inner=(min(iw_, 0.8 * hw0), 0.5 * L * self.grow0))
         if one is None:
             return None
-        # 모양을 믿을 수 없어서 왔어요 -> 뒤집지 않고 기울기만 조금(20도까지) 고쳐요
+        # 여기 온 건 모양을 믿을 수 없어서예요 -> 뒤집지 않고 기울기만 조금(20도까지) 고쳐요
+        #   (튀어나온 3D 파츠 · 옆 글자가 모양에 섞여도 방향이 뒤집히거나 크게 기울지 않게)
         return orient_tip(one, seg, max_turn=10 if model_dir else 20, keep_up=True)
 
-    def finish(self, k, t, e, b):
-        """잘라 세운 팁 -> 키우고 팁 위치를 재서 가운데로 -> (팁 사진, 인식 모델이 잰 팁 길이(같은 배율))"""
-        luna_len = math.hypot(e[0] - b[0], e[1] - b[1]) if e and b and not self.no_luna_len else None
-        luna_wid = float(self.wids[k]) if self.wids[k] else None    # luna 가 잰 팁 폭 (같은 배율로 같이 키워요)
-        f_ = 1.0
-        if t.height < 512:
-            t, f_ = _upscale(t)
-            luna_len = luna_len * f_ if luna_len else luna_len
-            luna_wid = luna_wid * f_ if luna_wid else luna_wid
-        bx_ = t.info.get("tip_box")                 # 자른 가운데 = 팁 가운데
+    @staticmethod
+    def _upscale(t, luna_len, luna_wid):
+        """작으면 키워서 보내요 (장식이 뭉개지지 않게) -> (팁, luna 길이, luna 폭, 배율)"""
+        from PIL import Image
+        if t.height >= 512:
+            return t, luna_len, luna_wid, 1.0
+        f = 512 / t.height
+        info = dict(t.info)
+        t = t.resize((max(1, round(t.width * f)), 512), Image.LANCZOS)
+        t.info.update({k: v for k, v in info.items() if k in ("tip_box", "cut_rect")})
+        _scale_info(t, f)
+        return t, (luna_len * f if luna_len else luna_len), (luna_wid * f if luna_wid else luna_wid), f
+
+    def _clean(self, t, luna_len):
+        """tip_clean 으로 팁 둘레를 정리하고, 다시 잘랐으면 자른 가운데 · 자른 상자도 같이 옮겨요 -> (팁, 가운데, 창)"""
+        bx_ = t.info.get("tip_box")                 # 자른 가운데 = 팁 가운데 (기준 모양을 놓는 자리 - 자기 모양을 못 믿을 때)
         cut_c = ((bx_[0] + bx_[2]) / 2, (bx_[1] + bx_[3]) / 2) if bx_ else (t.width / 2, t.height / 2)
         cut_r = t.info.get("cut_rect")
-        t = tip_clean(t, luna_len, self.shape, self.tlen)
-        t.info.update(cut_center=cut_c, bg_color=self.bgs[k], cut_rect=cut_r, luna_len=luna_len, luna_wid=luna_wid,
-                      px_per_set=f_ * self.img_scale)      # 이 팁 사진 픽셀 / 세트 사진 픽셀 (팁 크기를 같게 맞출 때)
-        return t, luna_len
+        size0 = t.size
+        t = tip_clean(t, luna_len, self.shape, self.tlen) if TIP_CLEAN else t
+        cr2 = t.info.get("cut_rect")
+        if cut_r and cr2 and tuple(cr2) != tuple(cut_r):
+            dx, dy = cut_r[0] - cr2[0], cut_r[1] - cr2[1]
+            cut_c, cut_r = (cut_c[0] - dx, cut_c[1] - dy), cr2
+        elif t.size != size0 and t.info.get("tip_box"):
+            b2 = t.info["tip_box"]
+            cut_c = ((b2[0] + b2[2]) / 2, (b2[1] + b2[3]) / 2)
+        return t, cut_c, cut_r
 
-    def make(self, k, grow=1.0, use_pose=True):
-        """k번 팁 후보 하나 -> (팁 사진, 인식 모델이 잰 팁 길이) 또는 None.
-        grow = 자르는 범위 배율, use_pose = 팁 모양으로 잰 방향 · 크기를 쓸지 (False = 인식 모델 점 기준)"""
+    def make(self, k, grow=1.0, use_pose=True, decor=None):
+        """k번 팁 후보 하나 -> (팁 사진, 인식 모델이 잰 팁 길이(같은 배율)) 또는 None.
+        grow = 자르는 범위 배율, use_pose = 팁 모양으로 잰 방향 · 크기를 쓸지 (False = 인식 모델 점 기준)
+        decor = 튀어나온 장식 (decor_spill 결과) -> 장식 끝까지 옆으로 넓게 자르고 장식 부분은 흐리지 않아요"""
+        args = (grow, use_pose)
         grow = grow * self.grow0
-        x, y = self.pts[k]
-        p, e, b = (self.poses[k] if use_pose else None), self.ends[k], self.bases[k]
-        mine = self.own_image(k)
-        # luna 가 인식한 방향: 손톱 뿌리(b) -> 손톱 끝(e). 뿌리가 없으면 중심 -> 끝
-        o = b if b and e and math.hypot(e[0] - b[0], e[1] - b[1]) > 1 else (x, y)
-        model_dir = (e[0] - o[0], e[1] - o[1]) if e and math.hypot(e[0] - o[0], e[1] - o[1]) > 1 else None
-        t = None
-        if p:
-            p, v = self.pose_dir(p, model_dir)
-            if p:
-                t = self.cut_by_pose(p, v, grow, mine)
+        e, b = self.ends[k], self.bases[k]
+        reach = decor["reach"] if decor else 0.0
+        mine = self.own_image(k, decor["comp"] if decor else None)
+        model_dir = self._model_dir(k)
+        p = self.poses[k] if use_pose else None
+        v = self._pose_dir(p, model_dir)
+        t = self._cut_by_pose(p, v, mine, grow, reach) if v else None
         if t is None:
-            t = self.cut_by_points(k, model_dir, grow, mine)
+            t = self._cut_by_points(k, model_dir, mine, grow, reach)
             if t is None:
                 return None
-        return self.finish(k, t, e, b)
+        # 인식 모델이 잰 팁 길이 (손톱 끝 점 ~ 뿌리 점, 투명한 끝 포함) - 팁 따기에서 투명한 끝이 빠졌을 때 보충용
+        luna_len = math.hypot(e[0] - b[0], e[1] - b[1]) if e and b and not self.no_luna_len else None
+        luna_wid = float(self.wids[k]) if self.wids[k] else None    # luna 가 잰 팁 폭 (같은 배율로 같이 키워요)
+        t, luna_len, luna_wid, f_ = self._upscale(t, luna_len, luna_wid)
+        if decor:     # 팁 사진 안에서 장식 끝까지의 반폭 -> 다시 자를 때 · 표본 틀에서 이만큼 남겨요
+            t.info.update(decor_half=reach * DECOR_PAD * f_, decor_ratio=decor["ratio"])
+        t, cut_c, cut_r = self._clean(t, luna_len)
+        t.info["cut_center"] = cut_c
+        t.info["bg_color"] = self.bgs[k]        # 팁 둘레 배경색 (직선으로 잘림 판별)
+        t.info["cut_rect"] = cut_r
+        t.info["luna_len"] = luna_len
+        t.info["luna_wid"] = luna_wid
+        t.info["px_per_set"] = f_ * self.img_scale      # 이 팁 사진 픽셀 / 세트 사진 픽셀 (팁 크기를 모두 같게 맞출 때)
+        t.info["set_x"] = float(self.pts[k][0]) / max(1.0, self.W)   # 세트 사진 속 가로 위치 (0~1) - luna 디자인 배치와 짝
+        t.info.update(make_args=args, made_by=id(self), decor_checked=bool(decor))
+        return t, luna_len
+
+    # ------------------------------------------------------------------ 튀어나온 장식
+    def _axis(self, k, use_pose=True):
+        """k번 팁의 (가운데 x, y, 길이 방향 ux, uy, 길이, 손톱 반폭 또는 None) - 세트 사진 좌표"""
+        p = self.poses[k] if use_pose else None
+        x, y = (p["gx"], p["gy"]) if p else self.pts[k]
+        d = (p["vx"], p["vy"]) if p else (self._model_dir(k) or self.set_dir or (0.0, -1.0))
+        n = math.hypot(*d) or 1.0
+        body = 0.5 * float(self.wids[k]) if self.wids[k] else None      # luna 가 잰 손톱 폭
+        return x, y, d[0] / n, d[1] / n, (p["length"] if p else self.L), body
+
+    def maybe_3d(self, k):
+        """luna 세트 확인에서 k번 팁에 캐릭터 · 3D 참이 있다고 했는지 (세트 사진 가로 위치로 짝). luna 결과가 없으면 True"""
+        if not self.layouts:
+            return True
+        sx = float(self.pts[k][0]) / max(1.0, self.W)
+        items = min(self.layouts, key=lambda L: abs(L[0] - sx))[1]
+        return any(it.get("kind") in DECOR_KINDS for it in items)
+
+    def find_decor(self, k, use_pose=True):
+        """k번 팁이 손톱 본체 폭 밖으로 튀어나온 장식(캐릭터 귀 · 리본 고리 등)을 가졌는지 세트 사진에서 재요
+        -> decor_spill 결과 (comp 는 k번 팁 구역 상자 좌표) 또는 None"""
+        import numpy as np
+        x, y, ux, uy, length, body = self._axis(k, use_pose)
+        box = self.tbox(*self.pts[k])
+        a = self.arr[box[1]:box[3], box[0]:box[2]].astype(np.int16)
+        if self.terr[k] is None:
+            inside = near = np.ones(a.shape[:2], bool)
+        else:                     # 덩어리는 넉넉한 구역에서 따고, 튀어나온 정도는 옆 팁과의 중간선까지만 재요
+            inside, near = self.territory(k, box, DECOR_TERR_MARGIN, True), self.territory(k, box, 0.0, True)
+        return decor_spill(a, inside, self.bgs[k], x - box[0], y - box[1], ux, uy, length, body, near)
+
+    def decor_recut(self, out):
+        """튀어나온 장식이 있는 팁만 장식 끝까지 넓게 다시 잘라요 (out 을 바로 고쳐요).
+        다른 사진(원본 · luna 새 위치)에서 자른 팁은 거기서 이미 확인했어요"""
+        if not DECOR_SPILL:
+            return
+        for k, t in enumerate(out):
+            if t.info.get("decor_checked") or t.info.get("made_by") != id(self):
+                continue
+            grow, use_pose = t.info.get("make_args", (1.0, True))
+            sp = self.find_decor(k, use_pose) if self.maybe_3d(k) else None   # 무늬 · 색만 있는 팁은 안 재요
+            t.info["decor_checked"] = True
+            c = self.make(k, grow, use_pose, decor=sp) if sp else None
+            if c is None:
+                continue
+            for kk in ("tip_score", "tip_doubt"):
+                if kk in t.info:
+                    c[0].info[kk] = t.info[kk]
+            print(f"  [튀어나온 장식] {k + 1}번 팁: {'·'.join(sp['sides'])}으로 손톱 폭의 {sp['ratio']:.2f}배까지 "
+                  f"장식이 나와 있어요 -> 장식 끝까지 넓게 다시 잘랐어요")
+            out[k] = c[0]
 
     # ------------------------------------------------------------------ 후보 고르기
-    def retry(self, k, c0, s0, med):
-        """첫 후보 점수가 낮으면 범위 · 기준을 바꿔 후보를 더 만들어 가장 좋은 것 -> (후보, 점수)"""
+    def _rerank_one(self, k, c0, s0, med):
+        """의심스러운 팁: 자르는 범위 · 기준을 바꾼 후보를 더 만들어 점수로 골라요 -> (후보, 점수)"""
         best, best_s, tried = c0, s0, []
         for grow, use_pose in TIP_RERANK_TRIES:
             if use_pose and self.poses[k] is None:
@@ -384,7 +578,7 @@ class _Cropper:
         return best, best_s
 
     def rerank(self, firsts):
-        """팁마다 후보를 점수로 골라요. 첫 후보가 괜찮으면 그대로 - 의심스러울 때만 후보를 더 만들어요"""
+        """팁마다 후보를 만들고 점수로 골라요 (리랭커처럼). 첫 후보가 괜찮으면 그대로 - 의심스러울 때만 후보를 더 만들어요"""
         shapes = [tip_check(*c) for c in firsts]
         good = [s["aspect"] for s in shapes if s and s["penalty"] <= 0.5]
         med = sorted(good)[len(good) // 2] if len(good) >= 2 else None
@@ -392,28 +586,51 @@ class _Cropper:
         for k, c0 in enumerate(firsts):
             best, best_s = c0, tip_score(shapes[k], med)
             if best_s < TIP_RERANK_OK:
-                best, best_s = self.retry(k, c0, best_s, med)
+                best, best_s = self._rerank_one(k, c0, best_s, med)
             best[0].info["tip_score"] = best_s
             out.append(best[0])
         return out
 
-    def verify_again(self, out, verify, hints, max_tips):
-        """그래도 점수가 낮은 팁은 luna 에 세트 사진 + 잘린 결과를 보여주고 팁 위치를 다시 받아 한 번 더 잘라요"""
-        doubt = [k for k, o in enumerate(out) if o.info.get("tip_score", 0) < TIP_VERIFY_BELOW]
-        if not doubt:
-            return
+    # ------------------------------------------------------------------ ③ luna 다시 확인
+    def _drop_shifted(self, fix):
+        """luna 가 번호를 하나씩 밀려 읽으면 (옆 세트 팁 · 옆 팁 자리를 돌려줘요) 디자인이 한 칸씩 밀려요
+        -> 새 위치가 원래 자리에서 팁 간격의 TIP_VERIFY_MAX_MOVE 넘게 옮겨졌거나 다른 팁 자리에 더 가까우면 안 써요"""
+        pts = self.pts
+        gaps_ = sorted(math.hypot(pts[j + 1][0] - pts[j][0], pts[j + 1][1] - pts[j][1]) for j in range(len(pts) - 1))
+        step_ = gaps_[len(gaps_) // 2] if gaps_ else self.L
+        for k in list(fix):
+            q = fix[k]["pt"]
+            mv = math.hypot(q[0] - pts[k][0], q[1] - pts[k][1])
+            near = min((math.hypot(q[0] - pts[j][0], q[1] - pts[j][1]) for j in range(len(pts)) if j != k),
+                       default=float("inf"))
+            if mv > TIP_VERIFY_MAX_MOVE * step_ or near < mv:
+                print(f"  [팁 다시 확인] {k + 1}번 팁: luna 새 위치가 원래 자리에서 팁 간격의 {mv / step_:.2f}배 "
+                      f"떨어져 있어요 (옆 팁 자리) -> 안 써요")
+                fix.pop(k)
+        return fix
+
+    def _ask_luna(self, out, verify, doubt):
         try:
             fix = verify(self.img, self.pts, self.ends, self.bases, self.L, doubt, [out[k] for k in doubt]) or {}
         except Exception as e:
             print(f"  ! 팁 다시 확인(luna) 실패 - 그대로 써요: {type(e).__name__}: {str(e)[:150]}")
+            return {}
+        return self._drop_shifted(fix) if fix else fix
+
+    def verify_fix(self, out, hints, verify, max_tips):
+        """그래도 점수가 낮은 팁은 인식 모델(luna)에 세트 사진 + 잘린 결과를 보여주고 팁 위치를 다시 받아 한 번 더 잘라요
+        (out 을 바로 고쳐요)"""
+        doubt = [k for k, o in enumerate(out) if o.info.get("tip_score", 0) < TIP_VERIFY_BELOW]
+        if not doubt:
             return
+        fix = self._ask_luna(out, verify, doubt)
         if not fix:
             return
         p2, e2, b2 = list(self.pts), list(self.ends), list(self.bases)
         for k, f in fix.items():
             p2[k], e2[k], b2[k] = f["pt"], f["end"], f["base"]
         again = tip_crops(self.img, dict(hints, pts=p2, ends=e2, bases=b2, wids=self.wids, refs=self.refs, hi=None),
-                          max_tips, template=False)
+                          max_tips, template=False)      # 기준 모양 맞추기는 아래에서 한 번만
         if len(again) != len(out):
             return
         for k in fix:
@@ -424,8 +641,8 @@ class _Cropper:
             if use:
                 out[k] = again[k]
 
+    # ------------------------------------------------------------------ ④ 원본에서 다시 자르기
     def hi_hints(self, hints, s):
-        """원본(배율 s)에서 다시 자를 때 쓸 hints"""
         sc = lambda q: None if q is None else (q[0] * s, q[1] * s)
         h_hi = {kk: v for kk, v in hints.items() if kk not in ("hi", "hi_scale")}
         h_hi.update(pts=[sc(p) for p in self.pts], ends=[sc(p) for p in self.ends], bases=[sc(p) for p in self.bases],
@@ -433,8 +650,8 @@ class _Cropper:
                     img_scale=s, terr_margin=TIP_HI_TERR_MARGIN)
         return h_hi
 
-    def recut_round(self, hi, h_hi, g, left, best, max_tips, n_out):
-        """창 배율 g 로 원본에서 다시 잘라 left 팁의 가장 좋은 후보를 best 에 모아요. 더 못 하면 False"""
+    def _hi_round(self, hi, h_hi, g, n_out, max_tips, left, best):
+        """창 배율 g 로 원본에서 다시 잘라 left 의 팁마다 더 나은 후보를 best 에 모아요. 더 못 하면 False."""
         try:
             again = tip_crops(hi, dict(h_hi, grow0=g), max_tips, template=False)
         except Exception as e:
@@ -452,57 +669,83 @@ class _Cropper:
                 best[k] = (c, sc_, g, False)
         return True
 
-    def recut_straight(self, out, hi, hints, max_tips):
-        """둥글지 않고 직선으로 잘린 팁 -> 올린 원본(고해상도 세트 사진)에서 그 팁만 창을 넓혀 다시 잘라요.
+    def hi_recut(self, out, hints, max_tips, template):
+        """둥글지 않고 직선으로 잘린 팁 -> 올린 원본(고해상도 세트 사진)에서 그 팁만 다시 잘라 모양 · 디자인을 다듬어요
         직선으로 잘렸다 = 팁이 생각보다 커서 자르는 창 밖으로 나갔다 -> 창을 단계적으로 넓히고, luna 길이는 믿지 않아요"""
-        cut_bad = [k for k, o in enumerate(out) if tip_cut_straight(o)]
+        hi = (hints or {}).get("hi")
+        if hi is None and template:          # 더 큰 원본이 없으면 같은 사진에서 창만 넓혀 다시 잘라요
+            hi, hints = self.img, dict(hints or {}, hi_scale=1.0)
+        cut_bad = [k for k, o in enumerate(out) if tip_cut_straight(o)] if TIP_HI_RECUT and hi is not None else []
         if not cut_bad:
-            return
+            return out
         s = float(hints.get("hi_scale") or 1.0)
         h_hi = self.hi_hints(hints, s)
         left, best = list(cut_bad), {}
         for g in TIP_HI_GROWS:
-            if not left or not self.recut_round(hi, h_hi, g, left, best, max_tips, len(out)):
+            if not left or not self._hi_round(hi, h_hi, g, len(out), max_tips, left, best):
                 break
         for k in cut_bad:
             if k not in best:
                 continue
-            c, _, g, ok_ = best[k]
+            c, sc_, g, ok_ = best[k]
             print(f"  [원본에서 다시 자르기] {k + 1}번 팁: 직선으로 잘림 -> 원본 {s:.1f}배 해상도 · 창 {g}배로 다시 자름 -> "
                   + ("둥글게 잘림 (바꿈)" if ok_ else "여전히 잘림 (그대로)"))
             if ok_:
                 out[k] = c
+        return out
 
 
-def tip_crops(img, hints, max_tips=5, verify=None, template=True):
+def _finish_set(out, c, hints, template, measure):
+    out = out if c.user_up else point_tips_up(out)     # 사용자 방향을 정했으면 뒤집지 않아요
+    if template and NAIL_REF_USE:
+        out = apply_tip_shape(out, c.refs, c.shape, (hints or {}).get("ref_pick"), measure)
+    if template and TIP_SAME_SIZE:      # 세트의 팁 5개를 가장 큰 팁 크기 기준으로 같은 크기 · 같은 배율로
+        out = same_size_tips(out)
+    return out
+
+
+def tip_crops(img, hints, max_tips=5, verify=None, template=True, measure=None):
     """세트 사진 + 팁 중심점들 -> 팁 하나씩 분리한 사진 목록 [1번=엄지, 2번=검지, 3번=중지, 4번=약지, 5번=새끼].
-    - 방향 통일: 팁의 긴 쪽 = 손톱 길이 방향 -> 세로로 세우고, 세로로 놓인 팁은 세트 사진의 위쪽 끝 = 손톱 끝 -> 위
-      (뾰족한 세트는 뾰족한 끝 = 손톱 끝). 모양을 못 딴 팁은 인식 모델의 손톱 끝 점 -> 없으면 세트의 방향으로 세워요
+    - 방향 통일 (tip_pose): 팁의 긴 쪽 = 손톱 길이 방향(손톱 끝 <-> 손톱 뿌리) -> 세로로 세우고,
+      세로로 놓인 팁(TIP_SHEET_UP)은 세트 사진의 위쪽 끝 = 손톱 끝 -> 위 (뒤집지 않고 기울기만 팁 모양대로)
+      가로로 누운 팁만 4개 면 중 폭이 가장 좁은 면 = 손톱 끝 -> 위. 팁 모양에서 직접 재요
+      ① 팁 중심 둘레(원)에서 팁 모양을 따서 긴 축 · 좁은 끝을 재고 ② 원본 세트 사진을 그 각도로 돌려 다시 잘라요
+      양 끝 폭이 거의 같아 좁은 끝이 애매한 팁은 같은 세트에서 좁은 끝이 확실한 팁들의 방향을 따라요
+      (확실한 팁이 없으면 인식 모델의 손톱 끝 점(ends))
+      모양을 못 딴 팁(옆 팁과 붙어 있음 등)은 인식 모델의 손톱 끝 점 -> 없으면 세트의 방향으로 세워요
     - 디자인 픽셀은 바꾸지 않아요: 돌리기 · 자르기 · 크기 키우기만 (색 보정 · 덧칠 없음)
-    - 순서: 사진에 보이는 그대로 왼쪽 -> 오른쪽(세로줄이면 위 -> 아래) = 엄지 -> 새끼
-    - 팁 하나만 또렷하게 남기고 둘레(옆 팁 · 판)는 부드럽게 하얗게 해요
+    - 순서: 사진에 보이는 그대로 왼쪽 -> 오른쪽(세로줄이면 위 -> 아래) = 엄지 -> 새끼. 순서는 바꾸지 않아요
+    - 팁 하나만 또렷하게 남기고 둘레(옆 팁 · 판)는 부드럽게 하얗게 해요 (세트 사진과 같은 느낌, 투명 부분 손보기는 없음)
     verify: 점수가 낮은 팁을 인식 모델(luna)에 다시 확인받는 함수 (OpenAIModel.verify_tips). None 이면 안 해요.
-    template: True = 마지막 다듬기(원본에서 다시 자르기 · 같은 크기 맞추기)까지. 못 자르면 []."""
+    못 자르면 []."""
     c = _Cropper(img, hints, max_tips)
     if not c.ok:
         return []
     firsts = [c.make(k) for k in range(len(c.pts))]
     if any(x is None for x in firsts):
         return []
+    if not TIP_RERANK:
+        out = [x[0] for x in firsts]
+        c.decor_recut(out)
+        return _finish_set(out, c, hints, template, measure)
     out = c.rerank(firsts)
-    if verify:
-        c.verify_again(out, verify, hints, max_tips)
-    hi = (hints or {}).get("hi")
-    if hi is None and template:          # 더 큰 원본이 없으면 같은 사진에서 창만 넓혀 다시 잘라요
-        hi, hints = c.img, dict(hints or {}, hi_scale=1.0)
-    if hi is not None:
-        c.recut_straight(out, hi, hints, max_tips)
-    out = out if c.user_up else point_tips_up(out)     # 사용자 방향을 정했으면 뒤집지 않아요
-    return same_size_tips(out) if template else out    # 세트의 팁을 가장 큰 팁 크기 기준으로 같은 크기 · 같은 배율로
+    if verify and TIP_VERIFY:
+        c.verify_fix(out, hints, verify, max_tips)
+    c.decor_recut(out)          # 손톱 밖으로 튀어나온 장식이 있는 팁만 장식까지 넓게 다시
+    out = c.hi_recut(out, hints, max_tips, template)
+    return _finish_set(out, c, hints, template, measure)
+
+
+TIP_POINT_UP = True           # 끝이 뾰족한 팁은 뾰족한 끝 = 손톱 끝 (세트 사진에 거꾸로 놓였어도 '사진 위 = 손톱 끝' 규칙보다 먼저)
+
+TIP_POINT_RATIO = 1.6         # 양 끝 폭이 이 배 넘게 차이 나면 '뾰족한 팁'
+
+TIP_POINT_WEAK = 1.3          # 세트 대부분이 거꾸로였을 때 같이 돌리는 덜 뾰족한 팁의 최소 폭 차이
 
 
 def _tip_end_widths(t):
     """잘라 세운 팁 -> (위 끝 폭, 아래 끝 폭) (팁 모양 마스크로) 또는 None."""
+    import numpy as np
     mk = t.info.get("tip_mask")
     if mk is None:
         return None
@@ -517,6 +760,7 @@ def _tip_end_widths(t):
 
 def _turn180(t):
     """팁 사진을 180도 돌려요 (팁 모양 · 상자 · 지우기 전 사진도 같이)."""
+    import numpy as np
     out = t.rotate(180)
     out.info.update({k: v for k, v in t.info.items() if k not in ("tip_mask", "tip_box", "tip_raw")})
     w, h = t.size
@@ -539,7 +783,7 @@ def _turn180(t):
 def point_tips_up(tips):
     """뾰족한 팁은 뾰족한 끝이 위(= 손톱 끝)로 오게 돌려요. 세트의 뾰족한 팁 대부분이 거꾸로였으면
     (세트를 거꾸로 놓고 찍음) 덜 뾰족한 팁도 좁은 끝이 아래면 같이 돌려요."""
-    if not tips:
+    if not TIP_POINT_UP or not tips:
         return tips
     ws = [_tip_end_widths(t) for t in tips]
     strong = [i for i, v in enumerate(ws) if v and max(v) >= TIP_POINT_RATIO * max(1.0, min(v))]
@@ -555,9 +799,18 @@ def point_tips_up(tips):
     return out
 
 
+TIP_HI_RECUT = True           # (다시 켬 · 측정만) 직선으로 잘린 팁은 원본에서 넓게 다시 잘라요 - 배경은 지우지 않아요 | 원래: 직선으로 잘린 팁은 올린 원본(고해상도)에서 그 팁만 다시 잘라요
+
+TIP_HI_GROWS = (1.3, 1.6)     # 원본에서 다시 자를 때 자르는 범위 배율 - 차례로 넓혀 봐요 (팁이 창 밖으로 나가 직선으로 잘리지 않게)
+
+TIP_HI_TERR_MARGIN = 0.10     # 원본에서 다시 자를 때 옆 팁과의 경계를 팁 길이의 이만큼 넉넉히 (경계 직선에 잘리지 않게)
+
+
 def tip_reclean(t, shape=None, tlen=None):
     """잘라 세운 팁 -> 팁 색 픽셀(둘레 배경 · 흐린 배경과 다른 곳)의 가운데 덩어리로 '팁 상자'를 다시 잡고 둘레를 다시 지운 팁.
     원본에서 넓게 다시 자른 팁에 써요 (넓은 창에서는 처음 상자가 너무 커서 배경까지 팁으로 따요). 못 하면 t 그대로."""
+    import cv2
+    import numpy as np
     raw = t.info.get("tip_raw")
     raw = raw if raw is not None else t
     bg = t.info.get("bg_color")
@@ -597,4 +850,6 @@ def tip_reclean(t, shape=None, tlen=None):
         out.info["tip_mask"] = mk
         out.info["tip_box"] = (float(bx), float(by), float(bx + bw2), float(by + bh2))
     out.info.update({k: v for k, v in t.info.items() if k not in ("tip_mask", "tip_raw", "tip_box", "tip_shape")})
-    return measure_recrop(out, out.info["tip_mask"], out.info["tip_box"], shape)   # 팁이 가운데 오게 다시 자르기
+    if TIP_MEASURE_ONLY:          # 마지막에 팁이 가운데 오게 다시 자르기 (배경은 그대로)
+        out = measure_recrop(out, out.info["tip_mask"], out.info["tip_box"], shape)
+    return out

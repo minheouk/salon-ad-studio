@@ -1,33 +1,29 @@
 """
-네일샷 AI 체험 서버 (OpenAI 버전) - 네일 팁 세트 사진 -> 장면 사진(nailhand)에 그 디자인을 입힌 결과
+네일샷 AI 모델 실험 서버 (OpenAI 버전) - 네일 팁 세트 사진 -> 장면 사진(nailhand)에 그 디자인을 입힌 결과
 start_server.bat 로 실행하세요. 그래픽카드도, 학습도 필요 없어요.
 
-  http://localhost:8000          웹 화면 (web/banner.html)
+  http://localhost:8000          모델 실험 화면 (web/banner.html)
   POST /api/banner_stream        사진 -> (세트 나누기 · 가격표) -> 세트마다 장면 사진에 입히기 (SSE)
-  POST /api/recommend_scene      같은 분위기 폴더의 다른 장면 사진으로 하나 더
-  POST /api/edit                 결과 사진을 프롬프트로 수정
-  POST /api/instagram_post       최종 선택 이미지로 인스타그램 게시글 · 해시태그 작성
   GET  /api/health · /api/usage · /api/scenes   서버 설정 · 사용량 · 장면 사진 목록
   서버는 이 PC(127.0.0.1)에서만 열려요. 다른 기기에서 쓰려면 SSH 포트 포워딩을 쓰세요.
   --open 을 주면 서버가 뜬 뒤 브라우저를 열어요. --port 를 안 주면 쓰이고 있는 포트는 건너뛰어요.
 
-코드 위치 (nailshot/)
-  app.py · banner.py         웹 서버와 배너 요청 흐름 / launch.py: 빈 포트 · 브라우저 열기
-  result_edit.py · instagram.py   다른 장면 추천 · 프롬프트 수정 · 게시글 작성
-  openai_model.py            OpenAI 호출 (luna 인식 · Image-2 생성) / fake_model.py: 요금 없는 화면 확인용
-  sheet.py · tip_*.py        팁 세트 찾기 · 팁 하나씩 자르기 · 모양 다듬기
-  price_sheet.py · price_text.py   세트별 가격 배정 · 가격표 그리기 · 가격 글 읽기 (--fake)
-  uploads.py                 올린 사진 읽기
-  scenes.py · paste.py · fingers.py · geometry.py   장면 사진 · 손가락 정보 · 팁 붙이기
-  prompts_*.py · prompt_text.py                      모델에 보내는 지시문
-  config.py · cost.py · images.py                    설정 · 비용 기록 · 이미지 공통
+코드 위치 (nailshot/)  - 자세한 설명은 README.md
+  app.py · banner.py · uploads.py · launch.py   웹 서버 · 배너 요청 흐름 · 올린 사진 읽기 · 빈 포트/브라우저
+  openai_model.py + luna.py · scene_gen.py · guide_gen.py · auto_check.py   OpenAI 호출 (인식 · 생성 · 검수)
+  fake_model.py                                 요금 없는 화면 확인용
+  sheet.py · tip_crop.py · tip_clean.py · tip_shape.py · nail_ref.py   세트 찾기 · 팁 자르기 · 모양 다듬기
+  scenes.py · paste.py · fingers.py · geometry.py · scene_guide.py     장면 사진 · 손가락 정보 · 팁 붙이기
+  prompts_*.py · prompt_text.py                 모델에 보내는 지시문
+  config.py · cost.py · report.py · images.py   설정 · 비용 기록 · 실험 보고서 · 이미지 공통
 
 설정
   settings.yaml   모델, 구상 강도, 버튼별 품질, 포트 등 -> 여기서 고치세요
-  .env            OPENAI_API_KEY=sk-...  (비밀 키만)
+  .env            OPENAI_API_KEY=sk-...  (비밀 키만, 레포 맨 위)
   적용 순서: 실행 옵션(--model, --effort ...) > settings.yaml > .env > 기본값
 """
 import argparse
+import sys
 
 from nailshot.config import COMPLEXITY, QUALITY, load_settings
 
@@ -61,8 +57,11 @@ def main():
     QUALITY.update({512: s["quality"]["fast"], 640: s["quality"]["normal"], 768: s["quality"]["normal"],
                     1024: s["quality"]["high"]})
 
+    if sys.gettrace() is not None or "debugpy" in sys.modules:   # VS Code 디버그(F5)로 켜면 2~3배 느려요
+        print("\n  ! 디버거로 실행 중이에요 - 팁 자르기 등이 2~3배 느려져요. 실사용 · 시연은 디버거 없이 켜세요:\n"
+              "    VS Code: Ctrl+F5 (디버깅 없이 실행)  /  터미널: python src/pipelines/model/nail_server.py --port 8000"
+              "  /  Windows: start_server.bat\n")
     import uvicorn
-
     from nailshot.app import build_app
     if a.fake:
         from nailshot.fake_model import FakeModel
