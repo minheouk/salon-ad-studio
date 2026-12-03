@@ -13,8 +13,14 @@
   max-width: none;
   margin-inline: auto;
 }
-.landing-page .site-header { position: relative; min-height: 64px; padding: 12px 0; }
+.landing-page .site-header { position: relative; min-height: 72px; padding: 12px 0; }
+.landing-page .site-header .brand-wordmark { font-size: 2rem; line-height: 1; }
 .landing-page .site-header nav { align-items: center; }
+.landing-page .site-header [data-guest] {
+  min-height: 48px;
+  padding-inline: 22px;
+  font-size: 1rem;
+}
 .landing-page .site-header .button, .landing-page main .button {
   border-radius: 999px;
   font-weight: 650;
@@ -203,7 +209,7 @@
   .landing-steps > li { min-height: 202px; }
   .landing-benefits > article { min-height: 188px; justify-content: center; }
 }
-.landing-page .gallery-inner { padding: 0; }
+.landing-page .gallery-inner { padding: 0; text-align: center; }
 .landing-gallery-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .landing-gallery-card {
   position: relative;
@@ -267,7 +273,7 @@
 }
 
 @media (max-width: 780px) {
-  .landing-page .site-header { min-height: 58px; padding: 7px 0; }
+  .landing-page .site-header { min-height: 64px; padding: 10px 0; }
   .landing-menu-toggle { display: grid; }
   .landing-page .site-header nav {
     display: none;

@@ -12,17 +12,30 @@ for (const card of document.querySelectorAll(".landing-gallery-card")) {
     slides.scrollTo({ left: next * width });
   };
 
+  let mouseOver = false;
   const advance = () => {
-    if (document.hidden || reducedMotion.matches) return;
+    if (mouseOver || document.hidden || reducedMotion.matches) return;
     moveSlide(1);
   };
   let timer = window.setInterval(advance, AUTO_ADVANCE_MS);
+  const restartTimer = () => {
+    window.clearInterval(timer);
+    timer = window.setInterval(advance, AUTO_ADVANCE_MS);
+  };
+
+  card.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "mouse") mouseOver = true;
+  });
+  card.addEventListener("pointerleave", (event) => {
+    if (event.pointerType !== "mouse") return;
+    mouseOver = false;
+    restartTimer();
+  });
 
   for (const button of card.querySelectorAll("[data-gallery-step]")) {
     button.addEventListener("click", () => {
       moveSlide(Number(button.dataset.galleryStep));
-      window.clearInterval(timer);
-      timer = window.setInterval(advance, AUTO_ADVANCE_MS);
+      restartTimer();
     });
   }
 }
