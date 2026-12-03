@@ -25,7 +25,7 @@
 
 ---
 
-## 네일 장면 사진 만들기 (`nail_server.py`, `nailshot/`)
+## 네일 장면 사진 모델 (`nailshot/`)
 
 네일 팁 사진 1장을 올리면, AI가 사진 속 **팁 세트(한 줄에 5개)** 를 하나씩 찾아냅니다.
 세트마다 손 장면 사진(`data/nailshot/nailhand/`)(와인, 머그컵, 칵테일, 향수 등) 중 어울리는 사진을 골라
@@ -49,12 +49,10 @@
 ```
 
 - 그래픽카드가 필요 없습니다. 모든 AI 처리는 OpenAI API로 합니다.
-- 브라우저(크롬 권장)에서 `http://localhost:8000` 으로 사용합니다. 모델 확인용 화면입니다.
-- **팀 VM에서는 8000 포트를 쓰지 마세요.** 8000은 팀 시연용입니다. 각자 배정된 `800N` 포트로 실행합니다 (4번 참고).
-- **비용이 듭니다.** 기본 품질에서 세트 1개(완성 사진 1장)에 약 $0.19, 12세트 사진 1장이면 약 $2.1 입니다 (10번 참고).
+- **비용이 듭니다.** 기본 품질에서 세트 1개(완성 사진 1장)에 약 $0.19, 12세트 사진 1장이면 약 $2.1 입니다 (9번 참고).
 
-> **모델팀 실험용 서버입니다.** `web/banner.html` 화면과 `/api/banner_stream` · `/api/recommend_scene` · `/api/edit` · `/api/instagram_post` · `/api/health` · `/api/usage` · `/api/scenes` API는 모델 결과를 확인하는 용도이고, 서비스 화면이나 팀 API가 아닙니다.
-> 팀 API는 [구글 시트 명세](https://docs.google.com/spreadsheets/d/1W98YYAuxcuiWkDYRTW-1GSuWUvfxa46Vk8d0J77EFus/edit?gid=882937156#gid=882937156)의 AI-01(`/generate`) · AI-02(`/edit`) · AI-03(`/copy`)이며 서빙팀이 구현합니다 (`src/pipelines/serving/`). 모델팀은 서빙팀에 생성 함수를 넘깁니다.
+> **모델 기능(함수)만 둡니다.** 모델을 부르는 API와 서비스 웹 연동은 서빙팀이 `src/pipelines/serving/` 에서 구현합니다. 팀 API는 [구글 시트 명세](https://docs.google.com/spreadsheets/d/1W98YYAuxcuiWkDYRTW-1GSuWUvfxa46Vk8d0J77EFus/edit?gid=882937156#gid=882937156)의 AI-01(`/generate`) · AI-02(`/edit`) · AI-03(`/copy`)입니다.
+> 모델팀이 결과를 확인할 때 쓰던 실험용 웹 서버(화면 · 라우트 · 실행 파일)는 dev에 두지 않습니다.
 - 코드는 `src/pipelines/model/` 에 있습니다. 아래 명령은 모두 **레포 맨 위 폴더**에서 실행합니다.
 
 ---
@@ -78,7 +76,7 @@ cd salon-ad-studio
 
 이미 받아 둔 PC에서 최신 코드로 바꿀 때는 `git pull` 만 하면 됩니다.
 
-장면 사진과 참조용 손 사진은 레포에 없습니다. 팀 디스코드에서 받아 아래 위치에 둡니다 (9번 참고).
+장면 사진과 참조용 손 사진은 레포에 없습니다. 팀 디스코드에서 받아 아래 위치에 둡니다 (8번 참고).
 
 | 어디서 | 사진 위치 |
 |---|---|
@@ -108,66 +106,25 @@ OPENAI_API_KEY=sk-...내 키...
 
 ---
 
-### 4. 실행
+### 4. 모델 쓰기
 
-#### Windows — 더블클릭
+모델은 서빙 API가 불러 씁니다 (`src/pipelines/serving/`). 서빙 쪽이 쓰는 주요 함수는 아래와 같고, 형식을 바꿀 때는 서빙팀과 먼저 맞춥니다.
 
-`src/pipelines/model/start_server.bat` 을 더블클릭합니다.
+| 함수 | 하는 일 |
+|---|---|
+| `nailshot.config.load_settings()` | `settings.yaml` 읽기 |
+| `nailshot.openai_model.OpenAIModel` | luna 인식 · Image-2 생성 (`read_prices` · `split_sheet` · `generate_scene` 등) |
+| `nailshot.banner.BannerJob` | 요청 하나: 세트 나누기 → 가격표 → 세트마다 인식 · 생성. 진행은 `q` 에 이벤트로, 취소는 `cancel_event` |
+| `nailshot.price_sheet.price_sheet` | 원본 팁 사진에 매장명 · 가격 배지 그리기 |
+| `nailshot.result_edit.edit_image` · `nailshot.instagram.write_post` | 결과 수정 · 게시글 작성 |
+| `nailshot.fake_model.FakeModel` | 요금 없는 시험용 가짜 모델 (테스트용) |
 
-- **처음 한 번**은 레포 맨 위에 `.venv` 폴더(파이썬 환경)를 만들고 필요한 패키지를 설치합니다. 몇 분 걸립니다.
-- 서버가 뜨면 브라우저가 웹 화면을 자동으로 엽니다(`--open`). 안 열리면 창에 나온 `웹 화면: http://localhost:…` 주소를 크롬에서 엽니다.
-- `--port` 를 주지 않았는데 기본 포트(8000)가 이미 쓰이고 있으면, 다음 빈 포트(예: 8001)로 켜고 창에 그 주소를 보여 줍니다. `--port` 를 직접 주면 그 포트만 씁니다.
-- 서버를 끄려면 그 검은 창을 닫습니다.
+모델 코드는 `src/pipelines/model/` 를 import 경로 맨 앞에 두고 `from nailshot...` 처럼 불러옵니다.
 
-#### Mac / Linux — 터미널
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python src/pipelines/model/nail_server.py
-```
-
-다음부터는 `source .venv/bin/activate` 후 `python src/pipelines/model/nail_server.py` 만 하면 됩니다.
-
-#### 팀 VM — 내 포트로 실행
-
-기본 포트 `8000` 은 **팀 시연용**이라 VM에서는 쓰지 않습니다 ([VM 가이드](../../../docs/vm_member_guide.md)).
-VM에서는 반드시 `--port` 로 **본인에게 배정된 API 포트(`800N`)** 를 넣어 실행하세요.
-
-```bash
-python src/pipelines/model/nail_server.py --port 800N   # 예: 이재웅 8002, 서정철 8003
-```
-
-`settings.yaml` 의 `server.port` 는 공용 파일이라 VM에서 고쳐 커밋하지 말고, `--port` 를 쓰세요.
-
-#### API 없이 화면만 확인 (요금 없음)
-
-```bash
-src\pipelines\model\start_server.bat --fake          # Windows
-python src/pipelines/model/nail_server.py --fake     # Mac / Linux
-```
-
-AI 대신 가짜 결과를 돌려줍니다. 화면이 잘 뜨는지만 확인할 때 쓰세요.
 
 ---
 
-### 5. 사용법
-
-1. **네일 팁 사진 1장**을 올립니다. 끌어다 놓기나 붙여넣기(Ctrl+V)도 됩니다. JPG·PNG·WebP, 10MB 이하.
-2. **'팁 모음 사진 · 세트 나누기'** 가 켜져 있는지 확인합니다. 기본으로 켜져 있습니다.
-3. 품질(빠르게 / 기본 / 고화질)을 고르고 **세트 나눠서 장면 사진 만들기** 를 누릅니다.
-   - 가격표가 필요하면 **매장명**과 **프롬프트 · 가격** 칸을 채웁니다. 예) `총 10세트. 왼쪽 열 3만원, 오른쪽 열 5만원`. 세트 수나 가격을 적으면 세트 나누기가 자동으로 켜집니다. 순서대로 가격만 나열하면 위 줄부터, 같은 줄은 왼쪽부터 배정합니다.
-4. 세트마다 카드가 생기고, 완성되면 사진이 나옵니다.
-   - **한꺼번에 미리보기**: 완성 사진을 넘기며 확대·축소해 봅니다.
-   - **전체 다운로드 (ZIP)**: 완성 사진과 `sets/` 폴더(세트별로 잘린 팁 이미지)를 한 번에 받습니다.
-5. 결과 카드에서 더 할 수 있는 것:
-   - **프롬프트로 수정**: 고칠 내용을 적으면 지금 사진에서 그 부분만 고칩니다. 수정 이력에서 이전 버전으로 돌아갈 수 있습니다. 수정 1번마다 이미지 생성 비용이 듭니다.
-   - **다른 장면 추천**: 같은 분위기 폴더의 다른 장면 사진으로 하나 더 만듭니다. 폴더에 안 쓴 사진이 없으면 더 만들 수 없습니다.
-   - **최종 이미지 선택**: 세트마다 마음에 드는 버전을 고릅니다.
-6. **게시글 만들기**: 매장명 · 인스타그램 ID · 영업시간 · 예약 링크(모두 선택)를 적고 누르면, 최종 이미지로 인스타그램 게시글과 해시태그를 씁니다. 입력하지 않은 정보(가격, 할인 등)는 지어내지 않습니다.
-
-#### 잘 나오는 사진
+### 5. 잘 나오는 사진
 
 자세한 촬영 방법은 6번 촬영 가이드를 보세요.
 
@@ -275,18 +232,7 @@ AI 대신 가짜 결과를 돌려줍니다. 화면이 잘 뜨는지만 확인할
 
 ---
 
-### 7. 다른 기기에서 접속하기
-
-서버는 이 PC(`127.0.0.1`)에서만 열립니다. 팀 규칙상 포트를 외부(와이파이 · 인터넷)에 열지 않습니다.
-다른 PC에서 써야 하면 SSH 포트 포워딩으로 접속하세요. 팀 VM이면 서버를 띄운 내 포트(`800N`)를 씁니다.
-
-```bash
-ssh -L 800N:localhost:800N <서버 PC>   # 그다음 내 PC 브라우저에서 http://localhost:800N
-```
-
----
-
-### 8. 설정 (`src/pipelines/model/settings.yaml`)
+### 7. 설정 (`src/pipelines/model/settings.yaml`)
 
 자주 바꾸는 값:
 
@@ -294,7 +240,6 @@ ssh -L 800N:localhost:800N <서버 PC>   # 그다음 내 PC 브라우저에서 h
 |---|---|---|
 | `openai.model` | `gpt-image-2` | 이미지 모델 |
 | `design_analysis.model` | `gpt-6-luna` | 인식 모델 (세트 나누기 · 팁 인식 · 장면 고르기) |
-| `server.port` | `8000` | 웹 주소 포트. 내 PC용 기본값입니다. 팀 VM에서는 `--port 800N` 으로 내 포트를 쓰세요 (8000은 시연용). |
 | `banner.max_designs` | `1` | 한 번에 올릴 수 있는 사진 수 |
 | `banner.original_ratio` · `natural_level` | `20` · `10` | 장면 사진: 원본 사진을 따르는 비율 · 자연스럽게 입히는 정도 (0~100) |
 | `banner.guide_original_ratio` · `guide_natural_level` | `80` · `30` | 동그란 사진: 같은 뜻 (0~100) |
@@ -306,7 +251,7 @@ ssh -L 800N:localhost:800N <서버 PC>   # 그다음 내 PC 브라우저에서 h
 
 ---
 
-### 9. 장면 사진 늘리기 (`nailhand/`)
+### 8. 장면 사진 늘리기 (`nailhand/`)
 
 사진은 레포에 커밋하지 않습니다. 사진은 data 폴더에, 사진마다 적는 손 정보 JSON 은 레포의 `hand_info/` 에 둡니다.
 
@@ -334,9 +279,9 @@ src/pipelines/model/hand_info/
 
 ---
 
-### 10. 비용과 기록
+### 9. 비용과 기록
 
-- 서버 창과 웹 화면에 요청마다 비용이 나옵니다. 화면 위쪽에는 오늘 누적과 전체 누적이 나옵니다.
+- 요청마다 비용이 서버 창(로그)과 `logs/nailshot_usage_log.csv` 에 기록됩니다.
 - 기록은 레포의 `logs/nailshot_usage_log.csv` 에 쌓입니다. 엑셀로 열 수 있습니다. PC마다 따로 쌓이고 깃허브에는 올라가지 않습니다.
 
 #### 요청 1회당 대략 비용
@@ -364,51 +309,42 @@ src/pipelines/model/hand_info/
 - 대부분 **이미지 생성 비용**이고, 인식(luna) 비용은 1~2% 입니다.
 - '빠르게'(`low`)는 장면 사진만 싸집니다 (low 동그란 사진 기록 약 $0.04). '고화질'(`high`)은 장면 사진 1장에 약 $0.18 로 2배쯤 듭니다. low·high는 기록이 적어 대략값입니다.
 - 같은 사진을 다시 만들면 인식은 재사용되지만, **이미지 생성 비용은 매번 다시 듭니다.**
-- 비용을 아끼려면: 화면만 볼 때는 `--fake`(무료), 시험할 때는 세트가 적은 사진, `sheet.max_sets` 를 작게 두세요.
+- 비용을 아끼려면: 시험할 때는 세트가 적은 사진, `sheet.max_sets` 를 작게 두세요.
 - 가격은 `prices.json`(2026-11-23 확인) 기준입니다. 실제 청구액은 OpenAI 대시보드에서 확인하세요.
 
 ---
 
-### 11. 폴더 구성
+### 10. 폴더 구성
 
 `src/pipelines/model/` 아래:
 
 | 경로 | 설명 |
 |---|---|
-| `nail_server.py` | 서버 실행 (설정 읽고 웹 서버 켜기) |
-| `nailshot/app.py` · `banner.py` · `uploads.py` · `launch.py` | 웹 서버(FastAPI)와 배너 요청 흐름 · 올린 사진 읽기 · 빈 포트 찾기와 브라우저 열기 |
+| `nailshot/banner.py` · `uploads.py` | 요청 흐름(세트 나누기 → 가격표 → 결과마다 인식 · 생성) · 올린 사진 읽기 |
 | `nailshot/result_edit.py` · `instagram.py` | 다른 장면 추천 · 프롬프트 수정 · 인스타그램 게시글 작성 |
 | `nailshot/price_sheet.py` · `price_text.py` | 세트별 가격 배정(순서 · 위치 규칙) · 가격표 그리기 · 가격 글 읽기(`--fake` 용) |
 | `nailshot/openai_model.py` · `luna.py` · `scene_gen.py` | OpenAI 호출: 인식(luna) · 장면 생성(Image-2) |
 | `nailshot/sheet.py` · `tip_crop.py` · `tip_clean.py` · `tip_shape.py` | 팁 세트 찾기 · 팁 하나씩 자르기 · 크기 맞추기 |
 | `nailshot/scenes.py` · `paste.py` · `fingers.py` · `geometry.py` | 장면 사진 · 손가락 정보 · 팁 얹기 |
 | `nailshot/prompts_luna.py` · `prompts_image.py` · `prompt_text.py` | 모델에 보내는 지시문 |
-| `nailshot/config.py` · `cost.py` · `images.py` · `tip_chart.py` · `fake_model.py` | 경로·설정 · 비용 기록 · 이미지 공통 · 화면 확인용 가짜 모델 |
-| `api_schema.py` | 실험 서버의 API 입력·출력 형식 (팀 API 아님. 팀 API는 시트의 AI-01~03). 서버를 켜고 `http://localhost:8000/docs` 에서 볼 수 있습니다. |
+| `nailshot/config.py` · `cost.py` · `images.py` · `tip_chart.py` · `fake_model.py` | 경로·설정 · 비용 기록 · 이미지 공통 · 요금 없는 시험용 가짜 모델 |
+| `api_schema.py` | 모델이 내보내는 진행 이벤트 형식과 품질 단계(`QUALITY_TO_LEVEL`). 서빙 API가 씁니다. |
 | `hand_info/` | 장면 사진 · 참조 손의 손 정보 JSON |
-| `web/banner.html` | 모델 실험용 웹 화면 (서비스 화면 아님) |
-| `finger_point_editor.html` | `hand_info/` 의 손톱 끝 · 뿌리 · 상자를 사진 위에서 고치는 도구. 서버 없이 크롬으로 파일을 직접 엽니다. 편집기는 JSON 과 사진이 한 폴더에 있어야 해서, `hand_info/nailhand/` 의 JSON 을 `data/nailshot/nailhand/` 에 복사해 두고 그 폴더를 엽니다. 저장한 `hand_fingers.json` · `nail_positions.json` 은 다시 `hand_info/nailhand/` 로 복사해 커밋합니다 (사진은 커밋하지 않음). |
 | `settings.yaml` | 설정 |
 | `prices.json` | 모델 가격표 (비용 계산용) |
-| `start_server.bat` | Windows 실행 파일 |
 
 깃허브에 올라가지 않아서 PC마다 새로 생기는 것: 레포 맨 위의 `.env`, `.venv/`, `data/`, `outputs/nailshot/`, `logs/nailshot_usage_log.csv`
 
 ---
 
-### 12. 문제 해결
+### 11. 문제 해결
 
 | 증상 | 해결 |
 |---|---|
-| `[ERROR] Python 3 was not found` | Python을 설치하고(PATH 체크) `start_server.bat` 을 다시 실행하세요. |
 | `OPENAI_API_KEY 가 없어요` | `.env` 파일이 있는지, 키가 맞는지 확인하세요 (3번). |
-| `서버에 연결할 수 없어요` (웹 화면) | 서버 창이 켜져 있는지 확인하세요. |
 | 패키지 설치가 실패했어요 | 인터넷 연결을 확인하고, 레포 맨 위의 `.venv` 폴더를 지운 뒤 다시 실행하세요. |
-| 화면이 예전 모습 그대로예요 | 브라우저에서 **Ctrl + Shift + R** 로 새로고침하세요. |
-| `nailhand 폴더에 장면 사진이 없어요` | 사진이 `data/nailshot/nailhand/` (팀 VM 은 `/opt/shared/data/nailshot/nailhand/`) 에 있는지 확인하세요 (9번). |
+| `nailhand 폴더에 장면 사진이 없어요` | 사진이 `data/nailshot/nailhand/` (팀 VM 은 `/opt/shared/data/nailshot/nailhand/`) 에 있는지 확인하세요 (8번). |
 | 세트를 못 나누고 사진 전체로 1장만 나와요 | 팁이 한 줄에 4~6개씩 보이는 사진인지 확인하세요. 서버 창의 `세트 나누기 … N세트` 줄에서 찾은 개수를 볼 수 있습니다. |
 | `OpenAI 사용량/요금 한도` | OpenAI 결제 한도와 잔액을 확인하세요. |
 | `usage_log.csv 가 엑셀에서 열려 있어…` | 엑셀을 닫으세요. 열려 있으면 기록을 쓰지 못합니다. |
-| 포트 8000 이 이미 사용 중 | `--port` 를 안 주면 서버가 다음 빈 포트를 찾아 창에 보여 줍니다. 직접 정하려면 `--port` 를 쓰세요 (예: `start_server.bat --port 8010`). 팀 VM이면 8000(시연용) 대신 내 포트 `--port 800N` 으로 실행하세요. |
 | `세트를 N개로 인식했지만 프롬프트에 적은 세트 수는 M개예요` | 사진에서 찾은 세트 수와 프롬프트의 `총 M세트` 가 다릅니다. 가격이 엉뚱한 세트에 붙지 않도록 멈춘 것이니, 세트 수를 고치거나 빼고 다시 만드세요. |
-| `다른 장면 템플릿이 더 없어요` | 같은 분위기 폴더의 장면 사진을 모두 썼습니다. `data/nailshot/nailhand/<분위기>/` 에 사진을 더 넣으세요 (9번). |
