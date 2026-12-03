@@ -7,7 +7,8 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
-CALL_TIMEOUT = 70
+DOWNLOAD_TIMEOUT = 70
+MODEL_TIMEOUTS = {"generate": 900, "edit": 360, "copy": 180}
 MAX_JSON_BYTES = 1024 * 1024
 MAX_PNG_BYTES = 64 * 1024 * 1024
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -105,9 +106,9 @@ class ModelAPI:
         self.opener = build_opener(NoRedirect())
 
     # 호출은 한 번만 실행하고, 응답 크기를 제한합니다.
-    def fetch(self, request):
+    def fetch(self, request, *, timeout=DOWNLOAD_TIMEOUT):
         try:
-            with self.opener.open(request, timeout=CALL_TIMEOUT) as response:
+            with self.opener.open(request, timeout=timeout) as response:
                 content_type = response.headers.get_content_type()
                 limit = MAX_PNG_BYTES if content_type == "image/png" else MAX_JSON_BYTES
                 content = response.read(limit + 1)
@@ -126,7 +127,7 @@ class ModelAPI:
     def post(self, endpoint, fields, files):
         body, content_type = multipart(fields, files)
         return self.fetch(Request(urljoin(self.base_url, endpoint), data=body,
-                                  headers={"Content-Type": content_type}))
+                                  headers={"Content-Type": content_type}), timeout=MODEL_TIMEOUTS[endpoint])
 
     # 다운로드는 모델 서버와 같은 출처의 서명 URL로 제한합니다.
     def download(self, item):
