@@ -5,6 +5,9 @@ const MODEL_CALL_BUDGET_MS = {
 };
 const DEFAULT_REQUEST_TIMEOUT_MS = 80_000;
 const INSTAGRAM_PUBLISH_TIMEOUT_MS = 180_000;
+const PNG_DOWNLOAD_TIMEOUT_MS = 70_000;
+const MAX_GENERATED_IMAGES = 13;
+const WEB_IMAGE_SAVE_MARGIN_MS = 30_000;
 const WEB_RESPONSE_MARGIN_MS = 10_000;
 
 // Retry-After 헤더를 재시도까지 남은 밀리초로 변환합니다.
@@ -21,7 +24,12 @@ export async function request(path, method, payload, example) {
   if (example) headers.set("X-Onecut-Example", example);
   const callCount = path === "/api/ads/edit" ? (payload?.images?.length || 1) : 1;
   const modelBudget = MODEL_CALL_BUDGET_MS[path];
-  const timeout = modelBudget ? modelBudget * callCount + WEB_RESPONSE_MARGIN_MS
+  // 생성·수정 응답은 백엔드가 PNG를 내려받고 저장한 뒤에 도착합니다.
+  const downloadCount = path === "/api/ads/generate" ? MAX_GENERATED_IMAGES
+    : path === "/api/ads/edit" ? callCount : 0;
+  const downloadAndSaveBudget = downloadCount * (PNG_DOWNLOAD_TIMEOUT_MS + WEB_IMAGE_SAVE_MARGIN_MS);
+  const timeout = modelBudget
+    ? modelBudget * callCount + downloadAndSaveBudget + WEB_RESPONSE_MARGIN_MS
     : path === "/api/instagram/publish" ? INSTAGRAM_PUBLISH_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS;
   let response;
   try {
