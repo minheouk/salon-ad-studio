@@ -6,7 +6,7 @@ from datetime import datetime
 
 import yaml
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # src/pipelines/model (nail_server.py 가 있는 곳)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # src/pipelines/model
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(ROOT)))   # 레포 맨 위 (.env · data/ · outputs/ · logs/)
 
 # 사진은 레포에 커밋하지 않아요: 팀 VM 은 /opt/shared/data, 내 PC 는 레포의 data/ 에서 읽어요
@@ -17,8 +17,6 @@ GUIDE_DIR = os.path.join(DATA_DIR, "nailshot", "reference")   # 참조용 손 �
 NAILHAND_INFO = os.path.join(ROOT, "hand_info", "nailhand")
 GUIDE_INFO = os.path.join(ROOT, "hand_info", "reference")
 
-WEB = os.path.join(ROOT, "web")
-NO_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate"}   # 브라우저가 예전 화면을 쓰지 않게
 PRICES_FILE = os.path.join(ROOT, "prices.json")
 USAGE_LOG = os.path.join(REPO_ROOT, "logs", "nailshot_usage_log.csv")
 OUTPUTS_DIR = os.path.join(REPO_ROOT, "outputs", "nailshot")
@@ -36,7 +34,6 @@ DEFAULTS = {
     "quality": {"fast": "low", "normal": "medium", "high": "high"},
     "request": {"design_max_size": 1024, "concurrency": 2, "timeout_sec": 240,
                 "partial_images": 2, "canvas_long_side": 1024, "api_output_format": "webp"},
-    "server": {"port": 8000, "hide_cost": False, "result_format": "jpeg", "api_docs": True},
     "debug": {"save_images": True},
     "design_analysis": {"model": "gpt-5.4-mini", "reasoning_effort": "low"},
     "banner": {"max_designs": 5, "guide_quality": "medium", "original_ratio": 70, "natural_level": 50,
