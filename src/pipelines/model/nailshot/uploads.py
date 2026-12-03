@@ -61,3 +61,15 @@ def read_designs(designs, max_designs, ref_size):
         except UserError as e:
             raise UserError(e.status, f"{i + 1}번째 사진: {e.msg}", e.code)
     return items
+
+
+def read_images_loose(uploads, limit):
+    """여러 장을 읽되 못 읽는 파일은 건너뛰어요 (최대 limit 장) -> [RGB 사진]"""
+    out = []
+    for f in uploads[:limit]:
+        try:
+            with Image.open(f.file) as opened:
+                out.append(ImageOps.exif_transpose(opened).convert("RGB"))
+        except Exception:
+            continue
+    return out

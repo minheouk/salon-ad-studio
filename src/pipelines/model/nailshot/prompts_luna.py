@@ -264,18 +264,33 @@ TIP_ONE_BY_ONE_EN = (
 # ---------------------------------------------------------------------------------------------- 가격표
 # 추가 요청 칸에 적은 가격 -> luna 가 읽어서 세트 순서대로 "6.5" 같은 라벨로 (서버는 숫자를 해석하지 않아요)
 PRICE_INSTRUCTIONS = """You read a Korean nail shop owner's free-text request that was typed under an uploaded photo of
-press-on nail tip sets. The text may contain a list of prices (one per tip set, in order) mixed with other requests
-(mood, background, drink ...). Extract the prices and write each one as a price label by these rules:
+press-on nail tip sets. The text may contain the total set count, a list of prices (one per tip set, in order),
+location-specific price rules and other requests (mood, background, drink ...). Extract set count and prices:
+
+SET COUNT
+- Return an explicit total as expected_sets when the owner clearly writes e.g. "총 10세트", "세트 수 10개",
+  "예상 세트 수 10개", "네일팁 세트는 10개". Return 0 if absent. Do not treat "5개씩", a set selector
+  ("3번 세트") or a price as total count. Remove the count phrase from rest.
 
 RULES FOR A LABEL
 - Unit = 10,000 won (만원). Write the number only: no "원", no "만", no currency sign, no comma.
 - Always at least one decimal place: 5만원 -> "5.0", 60000원 / 60,000원 / 6만 -> "6.0", 75000 -> "7.5",
-  6만5천원 / 육만오천원 / 65,000원 -> "6.5", 1000원 / 천원 -> "0.1", 12만원 -> "12.0".
+  5만 5천원 -> "5.5", 6만5천원 / 육만오천원 / 65,000원 -> "6.5", 77000원 -> "7.7",
+  1000원 / 천원 -> "0.1", 12만원 -> "12.0".
 - Use a second decimal only when the price needs it: 45500원 -> "4.55". Never round a price.
 - A bare small number with a decimal or below 100 (4.5, 7, 5.0) is already in 만원 -> "4.5", "7.0", "5.0".
 - A bare number of 1000 or more without a unit is in won -> divide by 10,000 (75000 -> "7.5").
 - Korean number words count too (오만원 -> "5.0", 칠만 오천원 -> "7.5").
-- Keep the order the owner wrote them in. One label per price. Never invent, merge, sort or drop prices.
+- Keep the order of untargeted prices. Never invent, merge, sort or drop prices. Prices with an explicit location
+  or set target belong only in rules.
+
+POSITIONAL RULES
+- Return explicit price assignment rules in rules. Each has selector, number and price.
+- Selectors: all, left, right, top, bottom, top_left, top_right, bottom_left, bottom_right, set_number, row_number, column_number.
+- Examples: "왼쪽 전체 세트 3만원, 오른쪽 전체 세트 5만원" -> left/3.0 and right/5.0;
+  "3번 세트만 4만원" -> set_number, number "3", price "4.0"; "오른쪽 열 5만원" -> column_number, number "2", price "5.0".
+- For selectors except set_number, row_number and column_number, number must be "". Rules apply to every matching set.
+- Prices without a target stay in prices and are assigned in reading order. No explicit targets -> rules is empty.
 
 WHAT IS NOT A PRICE
 - Numbers that describe the picture or the request: years (2026년), dates, counts (촛불 2개, 3세트), sizes (3D, 10cm),
@@ -283,15 +298,21 @@ WHAT IS NOT A PRICE
   unless the owner wrote 가격 / 원 / 만 / 천 / ₩ near it or listed several numbers like a price list.
 
 REST
-- "rest" = the original text with every price (and words like "가격:" that only introduce prices) removed, keeping
-  all other requests word for word in Korean. Clean up leftover commas / slashes. "" if nothing is left."""
+- "rest" = the original text with prices, total-set phrase and price-rule target phrases removed, keeping all other
+  requests word for word in Korean. Clean up leftover commas / slashes. "" if nothing is left."""
 
 
 PRICE_SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["prices", "rest"],
+    "type": "object", "additionalProperties": False, "required": ["prices", "rest", "rules", "expected_sets"],
     "properties": {
         "prices": {"type": "array", "items": {"type": "string"}, "description": "price labels in 만원, e.g. 6.5"},
-        "rest": {"type": "string"}}}
+        "rest": {"type": "string"},
+        "rules": {"type": "array", "items": {"type": "object", "additionalProperties": False,
+            "required": ["selector", "number", "price"], "properties": {
+                "selector": {"type": "string", "enum": ["all", "left", "right", "top", "bottom", "top_left",
+                    "top_right", "bottom_left", "bottom_right", "set_number", "row_number", "column_number"]},
+                "number": {"type": "string"}, "price": {"type": "string"}}}},
+        "expected_sets": {"type": "integer"}}}
 
 
 TIP_VERIFY_INSTRUCTIONS = """You check automatic crops of press-on nail tips. Image 1 shows ONE set of tips (usually 5,

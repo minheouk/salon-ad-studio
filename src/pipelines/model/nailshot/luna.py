@@ -59,31 +59,46 @@ class LunaMixin:
                 return self.client.responses.create(**kw)
             raise
 
-    def read_prices(self, text):
-        """추가 요청 글 -> luna 가 읽은 (가격 라벨 ['6.5', '7.0', ...] (만원 단위), 가격을 뺀 나머지 글).
-        숫자 해석은 모두 luna 가 해요 (PRICE_INSTRUCTIONS 규칙). 실패하면 ([], 원래 글)."""
-        text = str(text or "").strip()
-        if not text:
-            return [], ""
-        da = self.a.settings["design_analysis"]
-        kw = dict(model=da["model"], instructions=PRICE_INSTRUCTIONS, max_output_tokens=2000,
-                  input=[{"role": "user", "content": [{"type": "input_text", "text": text}]}],
-                  text={"format": {"type": "json_schema", "name": "prices", "schema": PRICE_SCHEMA, "strict": True}})
-        t0 = time.time()
+    def _record_text_cost(self, r, model, t0, label):
         try:
-            r = self._responses(kw, da["model"], "low")
-            data = json.loads(r.output_text)
-        except Exception as e:
-            print(f"  ! 가격 읽기 실패 -> 가격표 없이 진행: {type(e).__name__}: {str(e)[:200]}")
-            return [], text
-        try:
-            cost = self.cost.text_cost(getattr(r, "usage", None), da["model"])
+            cost = self.cost.text_cost(getattr(r, "usage", None), model)
             cost["seconds"] = round(time.time() - t0, 1)
-            self.cost.record_analysis_only(cost, "(가격 읽기)", label="(가격 읽기)")
+            self.cost.record_analysis_only(cost, label, label=label)
         except Exception:
             pass
+
+    def _luna_json(self, name, instructions, schema, content, effort="low", max_tokens=4000, label=""):
+        """luna 호출 1번 -> JSON dict. 실패하면 예외 그대로. 비용은 기록해요."""
+        model = self.a.settings["design_analysis"]["model"]
+        kw = dict(model=model, instructions=instructions, max_output_tokens=max_tokens,
+                  input=[{"role": "user", "content": content}],
+                  text={"format": {"type": "json_schema", "name": name, "schema": schema, "strict": True}})
+        t0 = time.time()
+        r = self._responses(kw, model, effort)
+        data = json.loads(r.output_text)
+        self._record_text_cost(r, model, t0, label)
+        return data
+
+    def read_prices(self, text):
+        """추가 요청 글 -> luna 가 읽은 (가격 라벨 ['6.5', '7.0', ...] (만원 단위), 가격을 뺀 나머지 글,
+        위치별 가격 규칙 [{selector, number, price}], 적은 총 세트 수 (없으면 0)).
+        숫자 해석은 모두 luna 가 해요 (PRICE_INSTRUCTIONS 규칙). 실패하면 ([], 원래 글, [], 0)."""
+        text = str(text or "").strip()
+        if not text:
+            return [], "", [], 0
+        try:
+            data = self._luna_json("prices", PRICE_INSTRUCTIONS, PRICE_SCHEMA,
+                                   [{"type": "input_text", "text": text}], max_tokens=2000, label="(가격 읽기)")
+        except Exception as e:
+            print(f"  ! 가격 읽기 실패 -> 가격표 없이 진행: {type(e).__name__}: {str(e)[:200]}")
+            return [], text, [], 0
         labels = [str(x).strip() for x in data.get("prices") or [] if str(x).strip()]
-        return labels, str(data.get("rest") or "").strip()
+        rules = [x for x in data.get("rules") or [] if isinstance(x, dict)]
+        try:
+            expected_sets = max(0, min(30, int(data.get("expected_sets") or 0)))
+        except (TypeError, ValueError):
+            expected_sets = 0
+        return labels, str(data.get("rest") or "").strip(), rules, expected_sets
 
     def _judge(self, label, instructions, schema, content, effort="low"):
         """평가용 luna 호출 1번 -> dict (실패하면 None). 비용 · 시간은 보고서 '평가' 단계로 기록."""
@@ -256,16 +271,20 @@ class LunaMixin:
             pass
         return data
 
-    def split_sheet(self, img, effort=None):
+    def split_sheet(self, img, effort=None, expected_sets=0):
         """⓪ 팁 모음 사진 1장 -> 세트 목록 [{tips:[{x,y}], tip_length, complete, summary_ko}], 비용 dict.
-        세트 사진이 아니면 빈 목록."""
+        세트 사진이 아니면 빈 목록. expected_sets = 추가 요청에 적은 총 세트 수 (0 = 모름) -> 다르면 멈춰요."""
         sh = self.a.settings["sheet"]
         effort = effort if effort in REASONING else sh["reasoning_effort"]
-        sets, cost = self._split_once(img, effort)
+        sets, cost = self._split_once(img, effort, expected_sets=expected_sets)
         rounds = 0
         while sets and rounds < SPLIT_MORE_ROUNDS:      # 찾은 세트를 하얗게 가리고 남은 세트를 더 찾아요
+            remaining = max(0, expected_sets - len(sets)) if expected_sets else 0
+            if expected_sets and remaining == 0:
+                break
             rounds += 1
-            more, c2 = self._split_once(cover_found_sets(img, sets), effort, SPLIT_MORE_TEXT, quiet=True)
+            more, c2 = self._split_once(cover_found_sets(img, sets), effort, SPLIT_MORE_TEXT, quiet=True,
+                                        expected_sets=remaining)
             if c2.get("usd") is not None and cost.get("usd") is not None:
                 cost["usd"] += c2["usd"]
             cost["seconds"] = round(cost.get("seconds", 0) + c2.get("seconds", 0), 1)
@@ -276,9 +295,13 @@ class LunaMixin:
             sets = sets + add
         if rounds:
             print(f"  -> 세트 모두 {len(sets)}개")
+        if expected_sets and len(sets) != expected_sets:
+            raise UserError(422, f"세트를 {len(sets)}개로 인식했지만 프롬프트에 적은 세트 수는 {expected_sets}개예요. "
+                            "세트를 잘못 배정하지 않도록 생성을 멈췄습니다. 사진과 세트 수를 확인해 다시 시도해 주세요.",
+                            "INVALID_REQUEST")
         return sets, cost
 
-    def _split_once(self, img, effort=None, text="Find the nail tip sets.", quiet=False):
+    def _split_once(self, img, effort=None, text="Find the nail tip sets.", quiet=False, expected_sets=0):
         import openai
         da, sh = self.a.settings["design_analysis"], self.a.settings["sheet"]
         effort = effort if effort in REASONING else sh["reasoning_effort"]
@@ -286,7 +309,8 @@ class LunaMixin:
         buf = io.BytesIO(); im.save(buf, "JPEG", quality=90)
         kw = dict(model=da["model"], instructions=SPLIT_INSTRUCTIONS, max_output_tokens=16000,
                   input=[{"role": "user", "content": [
-                      {"type": "input_text", "text": text},
+                      {"type": "input_text", "text": (f"{text} Return exactly {expected_sets} complete sets."
+                                                      if expected_sets else text)},
                       {"type": "input_image", "image_url": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode(),
                        "detail": "high"}]}],
                   text={"format": {"type": "json_schema", "name": "tip_sets", "schema": SPLIT_SCHEMA, "strict": True}})

@@ -2,6 +2,7 @@
 import time
 
 from nailshot.images import crop_to_ratio
+from nailshot.price_text import parse_prices
 
 
 class FakeModel:
@@ -20,12 +21,14 @@ class FakeModel:
         return None
 
     def read_prices(self, text):
-        return [], str(text or "").strip()          # --fake: luna 가 없어서 가격표는 만들지 않아요
+        return parse_prices(text)          # --fake: luna 대신 정규식으로 (가격 라벨, 나머지 글, 위치 규칙, 세트 수)
 
-    def split_sheet(self, img, effort=None):
-        time.sleep(0.4)          # 화면 확인용: 위아래로 2세트
-        return [{"tips": [{"x": 0.15 + 0.17 * k, "y": y} for k in range(5)], "tip_length": 0.18, "complete": True,
-                 "summary_ko": f"(--fake) {n}번째 세트"} for n, y in ((1, 0.3), (2, 0.7))], {"usd": 0.0}
+    def split_sheet(self, img, effort=None, expected_sets=0):
+        time.sleep(0.4)          # 화면 확인용: 위아래로 2세트 (세트 수를 적었으면 그만큼)
+        count = expected_sets or 2
+        return [{"tips": [{"x": 0.15 + 0.17 * k, "y": (n + 1) / (count + 1)} for k in range(5)],
+                 "tip_length": min(0.18, 0.8 / count), "complete": True,
+                 "summary_ko": f"(--fake) {n + 1}번째 세트"} for n in range(count)], {"usd": 0.0}
 
     def generate_scene(self, scene, design, desc="", size=None, scene_id="", analysis=None, on_partial=None, **kw):
         from PIL import Image, ImageFilter
