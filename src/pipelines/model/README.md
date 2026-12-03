@@ -32,20 +32,15 @@
 **그 세트를 손톱에 입히고, 배경과 음료 색만 세트에 어울리게 바꿔** 줍니다.
 완성 사진에는 상호명이나 배너 문구를 넣지 않습니다.
 
-완성 사진을 받은 뒤에는 이런 일을 더 할 수 있습니다.
-
-- **가격표**: 프롬프트에 세트 수(`총 10세트`)와 가격(`3만원, 4만원 …`, `왼쪽 열 3만원, 오른쪽 열 5만원`, `3번 세트만 4만원`)을 적으면, 원본 팁 사진에 매장명과 세트별 가격 배지를 넣은 가격표를 만듭니다. 인식한 세트 수가 적은 세트 수와 다르면 가격이 엉뚱한 세트에 붙지 않도록 멈춥니다.
-- **프롬프트 수정**: 완성 사진을 대화하듯 고칩니다. 고친 사진은 이력으로 남고, 그중 원하는 버전을 고를 수 있습니다.
-- **다른 장면 추천**: 같은 분위기 폴더의 아직 안 쓴 장면 사진에 같은 팁 세트를 다시 입힙니다.
-- **최종 이미지 고르기 → 게시글 작성**: 세트마다 최종 사진을 고르면, 그 사진들로 인스타그램 게시글과 해시태그를 씁니다. 게시는 하지 않고 글만 만듭니다(게시는 서비스팀 담당).
-- **만드는 중 멈추기**: 브라우저에서 새로 만들거나 창을 닫으면 서버도 남은 생성을 멈춥니다(요금 절약).
+- **가격표**: 추가 요청 칸에 가격(`6만5천원, 70000원 …`, `오만원` 처럼 한글도 됨)을 적으면, 인식 모델이 만원 단위 라벨(`6.5`, `7.0`)로 바꿔 세트 순서대로(위 줄부터, 같은 줄은 왼쪽부터) 붙이고, 원본 팁 사진에 세트마다 가격 라벨을 넣은 가격표 사진을 만듭니다.
+- **실험 보고서**: 요청마다 팁 찾기 · 팁 오리기 · 손가락 배정 자동 평가와 걸린 시간을 엑셀(`outputs/nailshot/reports/`)로 남깁니다.
 
 ```
-팁 사진 1장 ─▶ ⓪ 세트 나누기 · 가격 읽기 (gpt-6-luna)
+팁 사진 1장 ─▶ ⓪ 세트 나누기 · 가격 읽기 · 손톱 끝 방향 맞추기 (gpt-6-luna)
                ─▶ 세트마다 ① 팁 인식 + 장면 사진 고르기 (gpt-6-luna)
-                           ② 손톱에 세트 입히기 + 배경·음료 색 바꾸기 (gpt-image-2)
+                           ② 동그란 사진: 참조 손에 팁 입히기 (gpt-image-2)
+                           ③ 장면 사진의 손톱에 세트 입히기 + 배경·음료 색 바꾸기 (gpt-image-2) → 자동 검수
                ─▶ 세트 수만큼 완성 사진 (최대 12장) + 가격표
-               ─▶ (선택) 프롬프트 수정 · 다른 장면 추천 → 세트별 최종 사진 → 게시글·해시태그
 ```
 
 - 그래픽카드가 필요 없습니다. 모든 AI 처리는 OpenAI API로 합니다.
@@ -121,6 +116,15 @@ OPENAI_API_KEY=sk-...내 키...
 
 모델 코드는 `src/pipelines/model/` 를 import 경로 맨 앞에 두고 `from nailshot...` 처럼 불러옵니다.
 
+Linux VM에서 가격표의 한글 매장명이 네모나 깨진 글자로 보이면 Noto CJK 폰트를 설치합니다. 폰트가 없으면 서버 코드가 설치된 Noto/Nanum 한글 폰트를 찾아 사용합니다.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y fonts-noto-cjk
+fc-cache -f
+```
+
+`sudo` 권한이 없으면 VM 관리자에게 `fonts-noto-cjk` 설치를 요청하세요. 폰트 설치 후 모델을 부르는 서버를 다시 시작합니다.
 
 ---
 
@@ -241,8 +245,9 @@ OPENAI_API_KEY=sk-...내 키...
 | `openai.model` | `gpt-image-2` | 이미지 모델 |
 | `design_analysis.model` | `gpt-6-luna` | 인식 모델 (세트 나누기 · 팁 인식 · 장면 고르기) |
 | `banner.max_designs` | `1` | 한 번에 올릴 수 있는 사진 수 |
-| `banner.original_ratio` · `natural_level` | `20` · `10` | 장면 사진: 원본 사진을 따르는 비율 · 자연스럽게 입히는 정도 (0~100) |
-| `banner.guide_original_ratio` · `guide_natural_level` | `80` · `30` | 동그란 사진: 같은 뜻 (0~100) |
+| `banner.original_ratio` · `natural_level` | `0` · `0` | 장면 사진: 원본 사진을 따르는 비율 · 자연스럽게 입히는 정도 (0~100) |
+| `banner.guide_original_ratio` · `guide_natural_level` | `40` · `10` | 동그란 사진: 같은 뜻 (0~100) |
+| `banner.auto_check` | `true` | 장면 결과 자동 검수 (luna 손가락 판정). 결과는 실험 보고서에 들어갑니다. |
 | `sheet.max_sets` | `12` | 사진 1장에서 만드는 최대 장수. 넘는 세트는 뺍니다 (비용 보호). |
 | `sheet.skip_incomplete` | `true` | 가장자리에서 잘린 세트는 뺍니다. |
 | `debug.save_images` | `true` | 레포의 `outputs/nailshot/` 에 보낸 사진·프롬프트·결과를 저장합니다. 용량이 계속 늘어나니 필요 없으면 `false` 로 바꾸세요. |
@@ -283,6 +288,7 @@ src/pipelines/model/hand_info/
 
 - 요청마다 비용이 서버 창(로그)과 `logs/nailshot_usage_log.csv` 에 기록됩니다.
 - 기록은 레포의 `logs/nailshot_usage_log.csv` 에 쌓입니다. 엑셀로 열 수 있습니다. PC마다 따로 쌓이고 깃허브에는 올라가지 않습니다.
+- 요청마다 실험 보고서가 `outputs/nailshot/reports/실험보고서_<시각>.xlsx` 와 누적 파일 `실험보고서_누적.xlsx` 에 남습니다.
 
 #### 요청 1회당 대략 비용
 
@@ -321,13 +327,12 @@ src/pipelines/model/hand_info/
 | 경로 | 설명 |
 |---|---|
 | `nailshot/banner.py` · `uploads.py` | 요청 흐름(세트 나누기 → 가격표 → 결과마다 인식 · 생성) · 올린 사진 읽기 |
-| `nailshot/result_edit.py` · `instagram.py` | 다른 장면 추천 · 프롬프트 수정 · 인스타그램 게시글 작성 |
-| `nailshot/price_sheet.py` · `price_text.py` | 세트별 가격 배정(순서 · 위치 규칙) · 가격표 그리기 · 가격 글 읽기(`--fake` 용) |
-| `nailshot/openai_model.py` · `luna.py` · `scene_gen.py` | OpenAI 호출: 인식(luna) · 장면 생성(Image-2) |
-| `nailshot/sheet.py` · `tip_crop.py` · `tip_clean.py` · `tip_shape.py` | 팁 세트 찾기 · 팁 하나씩 자르기 · 크기 맞추기 |
-| `nailshot/scenes.py` · `paste.py` · `fingers.py` · `geometry.py` | 장면 사진 · 손가락 정보 · 팁 얹기 |
+| `nailshot/price_sheet.py` | 가격표 그리기 (세트 오른쪽에 만원 단위 라벨) |
+| `nailshot/openai_model.py` · `luna.py` · `scene_gen.py` · `guide_gen.py` · `auto_check.py` | OpenAI 호출: 인식(luna) · 장면 생성 · 동그란 사진 생성(Image-2) · 자동 검수 |
+| `nailshot/sheet.py` · `tip_crop.py` · `tip_clean.py` · `tip_shape.py` · `nail_ref.py` | 팁 세트 찾기 · 회전 보정 · 팁 하나씩 자르기 · 모양 다듬기 · 손톱 모양 표본 |
+| `nailshot/scenes.py` · `paste.py` · `fingers.py` · `geometry.py` · `scene_guide.py` | 장면 사진 · 손가락 정보 · 팁 얹기 · 장면 가이드 그림 |
 | `nailshot/prompts_luna.py` · `prompts_image.py` · `prompt_text.py` | 모델에 보내는 지시문 |
-| `nailshot/config.py` · `cost.py` · `images.py` · `tip_chart.py` · `fake_model.py` | 경로·설정 · 비용 기록 · 이미지 공통 · 요금 없는 시험용 가짜 모델 |
+| `nailshot/config.py` · `cost.py` · `report.py` · `images.py` · `tip_chart.py` · `fake_model.py` | 경로·설정 · 비용 기록 · 실험 보고서 · 이미지 공통 · 팁 미리보기 · 요금 없는 시험용 가짜 모델 |
 | `api_schema.py` | 모델이 내보내는 진행 이벤트 형식과 품질 단계(`QUALITY_TO_LEVEL`). 서빙 API가 씁니다. |
 | `hand_info/` | 장면 사진 · 참조 손의 손 정보 JSON |
 | `settings.yaml` | 설정 |

@@ -1,0 +1,310 @@
+"""장면 프롬프트용 손가락 지도 · 팁 길이 · 손가락 위치 가이드 그림."""
+import math
+
+from nailshot.config import FINGERS
+from nailshot.geometry import box_part, geo_points
+from nailshot.paste import _nail_box
+from nailshot.prompt_text import SAME_DESIGN_RULE_EN
+from nailshot.tip_clean import tip_check
+
+GUIDE_FINGER_CROPS = True    # 장면 생성 때 동그란 사진을 손가락별로 잘라 '이건 엄지 손톱' 처럼 이름 붙여 따로 보내요
+
+
+def _where_word(x, y):
+    """사진 비율 좌표 -> 'upper-left' 같은 대략적인 자리 이름."""
+    v = "upper" if y < 0.36 else "lower" if y > 0.64 else "middle"
+    h = "left" if x < 0.36 else "right" if x > 0.64 else "center"
+    return "center" if v == "middle" and h == "center" else f"{v}-{h}" if v != "middle" else f"middle-{h}"
+
+
+def _geo_center(g):
+    pts = geo_points(g)
+    return sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+
+
+PRETURN_ORIG_EN = (
+    " DIRECTION SOURCE: the original tip-set photo shows every tip standing upright (free edge at the top) - use it "
+    "ONLY for colors and details, NEVER for which way a design lies on a nail. Which end of each design goes to the "
+    "fingertip comes ONLY from the per-finger tip images, which are already turned to their nail.")
+
+
+SCENE_PRETURN = True   # 장면에 보내는 손가락별 팁 사진 · 동그란 사진 조각을 장면 손톱 방향(nailhand JSON)대로 미리 돌려 보내요
+
+
+def turn_deg(dx, dy):
+    """손톱 방향 (뿌리 -> 끝, 사진 px) -> 손톱 끝이 위인 사진을 그 방향으로 돌릴 PIL rotate 각도 (반시계 +)."""
+    import math
+    return -math.degrees(math.atan2(dx, -dy))
+
+
+def turn_image(im, deg, fill=(245, 245, 245)):
+    """사진을 deg 만큼 (PIL 반시계 +) 돌려요 (잘리지 않게 넓혀서)."""
+    from PIL import Image
+    if abs(deg) < 1:
+        return im
+    return im.convert("RGB").rotate(deg, resample=Image.BICUBIC, expand=True, fillcolor=fill)
+
+
+def scene_dirs(geos, fingers, W, H):
+    """장면(이미지 1) 손가락마다 손톱 방향 (dx, dy) px - 첫 번째로 그 손가락이 있는 손 기준."""
+    out = {}
+    for geo in geos or []:
+        for k in fingers:
+            g = (geo or {}).get(k)
+            if g and k not in out:
+                dx, dy = (g["tip"][0] - g["base"][0]) * W, (g["tip"][1] - g["base"][1]) * H
+                if abs(dx) + abs(dy) >= 1:
+                    out[k] = (dx, dy)
+    return out
+
+
+def guide_finger_crops(worn, guide_geo, fingers):
+    """동그란 사진(참조용 손에 팁 씌운 사진)에서 손가락마다 손톱 부분만 정사각형으로 잘라요.
+    자리 = reference/ JSON 으로 읽은 guide['geo'] (사진 비율). -> [(손가락 번호, 사진)] (JSON 에 없는 손가락은 빼요)."""
+    from PIL import Image
+    out = []
+    for k in fingers:
+        g = (guide_geo or {}).get(k)
+        if not g:
+            continue
+        c = _nail_box(worn, {k: g}, [k], 0.3, square=True).convert("RGB")
+        if c.width < 8 or c.height < 8:
+            continue
+        c = c.resize((384, 384), Image.LANCZOS)
+        out.append((k, c))
+    return out
+
+
+def _pct_text(p):
+    return f"{round(p[0] * 100)}% from the left, {round(p[1] * 100)}% from the top"
+
+
+def _scene_finger_bits(scene_geos, k, guide_n):
+    """손가락 k 가 장면(이미지 1)의 어느 손톱인지 (손마다 한 줄)."""
+    bits = []
+    for hi, geo in enumerate(scene_geos or []):
+        sg = (geo or {}).get(k)
+        if not sg:
+            continue
+        hn = f" (hand {hi + 1})" if len(scene_geos) > 1 else ""
+        if guide_n:
+            bits.append(f"in image 1{hn} its nail is the one outlined and labeled "
+                        f"'{GUIDE_LABEL.get(k, k)}' in image {guide_n}")
+        else:
+            c = _geo_center(sg)
+            bits.append(f"in image 1{hn} its nail is at the {_where_word(*c)} ({_pct_text(c)})")
+    return bits
+
+
+def finger_map_text(scene_geos, guide_geo, fingers, g=None, crops=None, guide_n=None):
+    """프롬프트용 손가락 지도: 장면(이미지 1)과 동그란 사진(이미지 g)에서 손가락마다 손톱이 어디 있는지를
+    JSON 좌표(nailhand/ · reference/ 의 nail_positions · hand_fingers · thumb_visible · hand_side.json)로 알려 줘요.
+    그림 속 위치가 아니라 '어느 손가락인지'로 짝을 맞추게 하려고요. crops = {손가락: 이미지 번호} (손가락별로 자른 사진).
+    guide_n = 손톱 윤곽 · 라벨 가이드 그림의 이미지 번호 -> 숫자 좌표를 빼고 '라벨이 X 인 손톱' 으로 말해요."""
+    parts = []
+    for k in fingers:
+        bits = _scene_finger_bits(scene_geos, k, guide_n)
+        gg = (guide_geo or {}).get(k) if g else None
+        if gg and not (guide_n and crops and k in crops):     # 가이드 그림 + 손가락별 조각이 있으면 자리 설명은 필요 없어요
+            c = _geo_center(gg)
+            bits.append(f"in image {g} its nail is at the {_where_word(*c)}"
+                        + ("" if guide_n else f" ({_pct_text(c)})"))
+        if crops and k in crops:
+            bits.append(f"image {crops[k]} is a close-up of exactly this finger's worn nail (use only the nail in its "
+                        f"CENTER; parts of neighbouring nails at its edges belong to other fingers)")
+        if bits:
+            parts.append(f"{FINGERS[k - 1].upper()}: " + ", ".join(bits))
+    if not parts:
+        return ""
+    return (" FINGER MAP (measured, not guessed - the finger names come from hand-annotated data for each photo): "
+            + "; ".join(parts) + ". Use this map to pair the nails: the nail at a finger's position in image "
+            + (f"{g} " if g else "the reference ") + "goes ONLY onto the nail at the SAME finger's position in image 1. "
+            "Never pair nails by their order or position in the picture (top / bottom / left / right differ between "
+            "the photos). " + SAME_DESIGN_RULE_EN)
+
+
+SCENE_TIP_IMAGES = True      # 장면 생성 때 손가락별로 잘라 세운 원본 팁 사진도 '엄지 팁 · 검지 팁 ...' 이름을 붙여 보내요
+
+
+                             #   (디자인 디테일의 기준 - 동그란 사진은 다시 그린 그림이라 디테일이 빠질 수 있어서)
+                             #   settings.yaml banner.scene_tip_images 로 끌 수 있어요
+SCENE_TIP_LENGTH = True      # 장면 프롬프트에 손가락마다 팁 길이(길이/폭)로 계산한 '손톱 끝이 와야 할 자리'를 숫자로 넣어요
+
+TIP_DETAIL_EN = (
+    " DESIGN DETAIL SOURCE: {names}. Each is the program's cut-out of that finger's tip from the ORIGINAL photo, upright "
+    "(free edge at the top, cuticle end at the bottom). These are the exact designs: copy from them every motif and its "
+    "count, size and position along the nail - lines of pearls or studs, charms, gems, French tips, leopard spots, "
+    "lace, letters and swirls - and the base color and finish. WHICH FINGER GETS WHICH DESIGN is decided ONLY by these "
+    "tip images: each finger wears exactly the design of its own tip image above. The worn example{worn} and its "
+    "close-ups are only a re-drawn preview - use them for where each nail sits and how a worn nail looks (shape, "
+    "light, curvature). The preview can be wrong: if a finger there shows another finger's design, a repeated design "
+    "or missing details (a missing pearl line, simplified lace, different spots, a flattened charm), ignore that and "
+    "follow that finger's own tip image."
+)
+
+
+def scene_tip_detail_text(idx, worn_refs="", turned=False):
+    """손가락별 원본 팁 사진 안내. idx = {손가락: 이미지 번호}. turned = 장면 손톱 방향대로 미리 돌려 보냈어요."""
+    if not idx:
+        return ""
+    names = "; ".join(f"image {i} = the {FINGERS[k - 1]}'s tip" for k, i in idx.items())
+    t = TIP_DETAIL_EN.format(names=names, worn=worn_refs)
+    if turned:
+        t = t.replace("upright (free edge at the top, cuticle end at the bottom)",
+                      "ALREADY TURNED to the exact direction of that finger's nail in image 1 (its free edge points the "
+                      "same way as that nail's fingertip end; the close-ups of the worn example are turned the same way)")
+    return t
+
+
+def tip_end_points(geos, fingers, tips, W, H):
+    """손가락마다 팁 길이(잘라 세운 팁의 길이/폭)로 '손톱 끝이 와야 할 자리'를 계산해요.
+    geos = 장면 손톱 자리(nailhand JSON, 이미지 1 비율), tips = fingers 와 같은 순서의 팁 사진, W/H = 이미지 1 픽셀.
+    -> [{"hand": 손 번호, "finger": 손가락, "asp": 팁 길이/폭, "end": (x, y) 비율, "x_now": 지금 손톱 대비 배수}]"""
+    import math
+    out = []
+    for k, t in zip(fingers, tips or []):
+        chk = tip_check(t) if t is not None else None
+        asp = float(chk["aspect"]) if chk and chk.get("aspect") else None
+        if asp is None and t is not None and t.mode == "RGBA":       # 마스크 정보가 없으면 투명도로 재요
+            bb = t.getchannel("A").point(lambda v: 255 if v > 128 else 0).getbbox()
+            if bb and bb[2] - bb[0] > 4:
+                asp = (bb[3] - bb[1]) / (bb[2] - bb[0])
+        if not asp or not (1.0 <= asp <= 6.0):
+            continue
+        for hi, geo in enumerate(geos or []):
+            g = (geo or {}).get(k)
+            if not g or not g.get("w") or box_part(g):        # 옆모습(일부만 보이는) 손톱은 길이를 못 재요
+                continue
+            bx, by = g["base"][0] * W, g["base"][1] * H
+            dx, dy = g["tip"][0] * W - bx, g["tip"][1] * H - by
+            now = math.hypot(dx, dy)
+            if now < 2:
+                continue
+            want = g["w"] * W * asp                         # 팁 길이 = 손톱 폭 x (팁 길이/폭)
+            want = min(max(want, 0.8 * now), 3.0 * now)     # JSON 폭이 어긋나도 터무니없이 길거나 짧지 않게
+            ex, ey = (bx + dx / now * want) / W, (by + dy / now * want) / H
+            out.append({"hand": hi, "finger": k, "asp": asp, "x_now": want / now,
+                        "end": (min(1.0, max(0.0, ex)), min(1.0, max(0.0, ey)))})
+    return out
+
+
+def tip_length_text(geos, fingers, tips, W, H, guide_n=None, ends=None):
+    """손가락마다 '손톱 끝이 와야 할 자리'를 프롬프트로 알려 줘요.
+    guide_n = 가이드 그림(손톱 윤곽 + 끝점)의 이미지 번호 -> 숫자 좌표 대신 '그 점까지' 로 말해요."""
+    ends = tip_end_points(geos, fingers, tips, W, H) if ends is None else ends
+    if not ends:
+        return ""
+    multi = len(geos or []) > 1
+    hand = lambda e: f" (hand {e['hand'] + 1})" if multi else ""
+    if guide_n:
+        parts = [f"{FINGERS[e['finger'] - 1]}{hand(e)}: up to its dot (about {e['x_now']:.1f}x the length of the "
+                 f"nail now)" for e in ends]
+        return (f" NAIL LENGTH PER FINGER: in image {guide_n} each nail's free edge must end exactly at its dot "
+                "(measured from each tip's length-to-width ratio, from this finger's cuticle along its direction): "
+                + "; ".join(parts) + ". Make every nail exactly this long - do not shorten the tips to the hand's old "
+                "nail length and do not make them longer; repaint whatever is behind a longer nail.")
+    parts = [f"{FINGERS[e['finger'] - 1]}{hand(e)}: about {e['asp']:.1f}x as long as wide, so its free edge ends near "
+             f"{round(e['end'][0] * 100)}% from the left, {round(e['end'][1] * 100)}% from the top (about "
+             f"{e['x_now']:.1f}x the length of the nail now)" for e in ends]
+    return (" NAIL LENGTH PER FINGER (measured from each tip's length-to-width ratio, from this finger's cuticle along "
+            "its direction): " + "; ".join(parts) + ". Make every nail exactly this long - do not shorten the tips to "
+            "the hand's old nail length and do not make them longer; repaint whatever is behind a longer nail.")
+
+
+# 손가락 위치는 숫자 대신 그림으로: 장면 사진 위에 손톱 윤곽 + T/I/M/R/L 라벨 + 끝점을 그린 가이드 그림을 함께 보내요
+#   settings.yaml banner.scene_guide_image: false 면 예전처럼 숫자 좌표(% from the left ...)로 알려 줘요
+SCENE_GUIDE_SCALE = 0.5      # 가이드 그림은 윤곽 · 라벨 · 점뿐이라 장면의 이 배율로 작게 보내요 (입력 토큰 = 비용 줄이기)
+
+
+                             #   settings.yaml banner.scene_guide_scale (0.25~1.0, 1.0 = 장면과 같은 크기)
+SCENE_GUIDE_IMAGE = True
+
+GUIDE_LABEL = {1: "T", 2: "I", 3: "M", 4: "R", 5: "L"}
+
+GUIDE_COLOR = (255, 0, 110)
+
+NAIL_GUIDE_EN = (
+    " NAIL GUIDE: image {n} is image 1 with every nail to paint outlined and labeled (T thumb, I index, M middle, "
+    "R ring, L little) - the outline is that finger's nail, where its new nail starts at the cuticle; a dot marks "
+    "where that nail's free edge must end (the thin line from the outline to the dot is the extension). Use image {n} "
+    "to know which nail is which finger and how long it gets. It is only a map: never draw its outlines, letters, "
+    "dots or lines in the result.")
+
+
+def _guide_font(size):
+    from PIL import ImageFont
+    for name in ("arialbd.ttf", "segoeuib.ttf", "arial.ttf", "DejaVuSans-Bold.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def nail_guide_image(img, geos, fingers, ends=None):
+    """장면 사진 + 손톱 자리(luna 가 고친 뒤의 geo, 이미지 비율) -> 손톱 윤곽 · 라벨 · 끝점을 그린 가이드 그림 (못 그리면 None).
+    윤곽 = box.corners (hand_fingers / nail_positions 상자, 없으면 tip · base · w 로 만든 직사각형)."""
+    from PIL import ImageDraw
+    out = img.convert("RGB").copy()
+    W, H = out.size
+    d = ImageDraw.Draw(out)
+    lw = max(2, round(min(W, H) / 220))
+    font = _guide_font(max(16, round(min(W, H) / 24)))
+    end_of = {(e["hand"], e["finger"]): e["end"] for e in (ends or [])}
+    drawn = 0
+    for hi, geo in enumerate(geos or []):
+        for k in fingers:
+            g = (geo or {}).get(k)
+            if g and _draw_guide_nail(d, g, k, end_of.get((hi, k)), W, H, lw, font):
+                drawn += 1
+    return out if drawn else None
+
+
+def _guide_outline(g, W, H, ux, uy, L):
+    """가이드 그림의 손톱 윤곽 4점 (상자가 없으면 폭으로 직사각형)."""
+    corners = (g.get("box") or {}).get("corners")
+    if corners and len(corners) == 4:
+        return [(x * W, y * H) for x, y in corners]
+    bx, by = g["base"][0] * W, g["base"][1] * H
+    tx, ty = g["tip"][0] * W, g["tip"][1] * H
+    hw = max(3.0, float(g.get("w") or 0) * W / 2 or L * 0.3)
+    nx, ny = -uy * hw, ux * hw
+    return [(bx + nx, by + ny), (bx - nx, by - ny), (tx - nx, ty - ny), (tx + nx, ty + ny)]
+
+
+def _draw_guide_end(d, tx, ty, ux, uy, end, W, H, lw):
+    """끝점: 손톱 끝(tip) 에서 점까지 가는 선 + 점 -> 라벨을 붙일 자리 (px, py)."""
+    ex, ey = end[0] * W, end[1] * H
+    if math.hypot(ex - tx, ey - ty) > lw * 2:
+        d.line([(tx, ty), (ex, ey)], fill=GUIDE_COLOR, width=max(1, lw // 2))
+    r = lw * 2 + 2
+    d.ellipse((ex - r, ey - r, ex + r, ey + r), fill=GUIDE_COLOR, outline=(255, 255, 255), width=1)
+    if (ex - tx) * ux + (ey - ty) * uy > 0:     # 끝점이 손톱 끝보다 바깥일 때만 (짧으면 라벨이 손톱을 가려요)
+        return ex, ey
+    return tx, ty
+
+
+def _draw_guide_nail(d, g, k, end, W, H, lw, font):
+    """손톱 하나의 윤곽 · 끝점 · 라벨을 그려요. 너무 짧은 손톱이면 False."""
+    bx, by = g["base"][0] * W, g["base"][1] * H
+    tx, ty = g["tip"][0] * W, g["tip"][1] * H
+    L = math.hypot(tx - bx, ty - by)
+    if L < 2:
+        return False
+    ux, uy = (tx - bx) / L, (ty - by) / L           # 뿌리 -> 끝 방향
+    pts = _guide_outline(g, W, H, ux, uy, L)
+    d.line(pts + [pts[0]], fill=GUIDE_COLOR, width=lw, joint="curve")
+    px, py = _draw_guide_end(d, tx, ty, ux, uy, end, W, H, lw) if end else (tx, ty)
+    # 라벨: 끝(또는 끝점) 바로 바깥, 사진 안으로
+    lab = GUIDE_LABEL.get(k, str(k))
+    off = font.size * 0.9
+    lx, ly = px + ux * off, py + uy * off
+    bb = d.textbbox((0, 0), lab, font=font, stroke_width=lw)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    lx = min(max(lx - tw / 2, 2), W - tw - 2)
+    ly = min(max(ly - th / 2, 2), H - th - 2)
+    d.text((lx, ly), lab, font=font, fill=GUIDE_COLOR, stroke_width=lw, stroke_fill=(255, 255, 255))
+    return True

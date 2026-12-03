@@ -1,3 +1,7 @@
+"""이미지 모델(gpt-image) 프롬프트 문장."""
+
+
+
 CLEAR_PAINT_EN = (
     " Where the design (or a tip description) says a part is clear / transparent, paint that part as glossy clear "
     "gel through which this hand's own natural nail shows (pinkish nail bed, natural free edge) - not the background "
@@ -15,11 +19,26 @@ NAIL_ART_KEEP_EN = (
 )
 
 
-# ---------------------------------------------------------------------------------------------- 배너
+# 스티커 느낌 없애기 (LOOK 블록): 빛 방향 · 큐티클 접촉 그림자 · 곡면 하이라이트 · 실제 사진 질감을 구체적으로
+# settings.yaml request.look_block: false 로 끌 수 있어요. 켜면 "Photo-real, premium advertising photo." 문장은 빼요.
+LOOK_EN = (
+    " LOOK: each nail is a real gel press-on worn on this finger, not a flat picture or sticker: it starts at the "
+    "cuticle, follows the side walls and curves with the nail plate. Light falls on the nails from the same direction "
+    "and with the same softness as on the skin in image 1; one soft highlight bends along each nail's curve. A thin "
+    "soft shadow sits where the nail meets the cuticle and the side skin. Keep the skin as soft as in image 1 - do "
+    "not add pores or extra skin detail. Like a real camera photo: sharp focus on the nails, slight natural grain, "
+    "no CG look.")
+
+
+PHOTO_REAL_EN = " Photo-real, premium advertising photo."
+
 NAIL_TIP_EN = {"stiletto": "sharp pointed", "almond": "softly pointed", "coffin": "flat, tapered (ballerina)",
                "square": "straight, square", "squoval": "squared with soft corners", "oval": "rounded oval",
                "round": "round", "unknown": "natural"}
 
+
+# 팁 끝 모양 통일: 세트 팁의 손톱 끝 모양을 이름 + 설명으로 Image-2 에 못 박아요 (장면 사진 · 동그란 사진 모두)
+TIP_SHAPE_LOCK = True
 
 TIP_SHAPE_EN = {
     "square": "SQUARE - perfectly straight, flat free edge with sharp 90-degree corners, straight parallel side walls",
@@ -54,6 +73,8 @@ POINTED_THUMB_EN = (
     "design (colors, motifs and their order from cuticle to point)."
 )
 
+
+THUMB_FREE = True            # 엄지는 모델이 다른 손가락보다 더 많이 관여해서 다시 그려요 (모든 팁 모양)
 
 THUMB_FREE_EN = (
     " THUMB - re-render it, do not copy the pasted cut-out: the thumb sits at a different angle from the other "
@@ -93,11 +114,26 @@ OWN_SHAPE_TIP_EN = (
     "nail; nails stay fully inside the picture.")
 
 
+OWN_SHAPE_WORN_EN = (
+    "Each nail takes the outline, free-edge shape and length of the SAME finger's nail in image 2, so the WHOLE design "
+    "is visible along the full nail; nails stay fully inside the picture.")
+
+
+# 팁 세트 장면: 프로그램이 팁을 레퍼런스 손톱 자리에 대략 얹어 둔 사진 -> Image-2 가 레퍼런스 손톱에 자연스럽게 녹여요
+SET_ORIGINAL_REF = True       # Image-2 에 올린 팁 세트 원본 사진도 보내서, 잘라낸 팁 대신 원본을 보고 손톱을 다듬어 그리게 해요
+
+PARTIAL_COVER_EN = (
+    " PARTIAL DESIGNS: many tips are decorated only on PART of the nail (e.g. a pattern only near the free edge, "
+    "a charm in one spot, a clear or plain area near the cuticle). Keep every plain / clear / bare area exactly as "
+    "plain as on that tip - never spread a pattern, glitter or color over the whole nail, and never invent decoration "
+    "where the tip has none. Every 3D charm (bows, figures, rhinestones, pearls) must appear on its own nail in the "
+    "same spot - never drop it.")
 
 
 ORIGINAL_SET_EN = (
-    " ORIGINAL TIP SET - THE TRUE SOURCE: image {n} is the ORIGINAL photo of this press-on tip set as the customer "
-    "uploaded it, with the tips side by side from left to right = 1 thumb, 2 index, 3 middle, 4 ring, 5 little finger "
+    " ORIGINAL TIP SET - THE TRUE SOURCE: image {n} is the photo of this press-on tip set (cut from the customer's "
+    "photo; everything that is not one of these 5 tips - neighbouring sets, labels, background - has been blanked out), "
+    "with the tips side by side from left to right = 1 thumb, 2 index, 3 middle, 4 ring, 5 little finger "
     "(free edge at the top). The program's cut-outs (laid FAINTLY in image 1 and shown one by one) were cut "
     "automatically and can be WRONG: cropped or clipped edges, wrong outline, missing or squashed parts, stretched or "
     "tilted design, background or neighbouring tips mixed in. Use the cut-outs ONLY to know which finger gets which "
@@ -106,9 +142,11 @@ ORIGINAL_SET_EN = (
     "rhinestones, pearls, raised figures) intact and in the same places from cuticle to free edge, and the tip's own "
     "nail shape and length. Then refine it so it sits naturally on this hand's own nail: correct perspective, "
     "curvature and lighting, clean outline, no cut-out edges, seams, halos or background bits. Do not copy the "
-    "mistakes of the cut-outs."
+    "mistakes of the cut-outs." + PARTIAL_COVER_EN
 )
 
+
+GUIDE_ORIGINAL_RATIO = 0.8    # 동그란 사진: settings.yaml banner.guide_original_ratio 가 없을 때 기본값 (원본 80%)
 
 ORIGINAL_MID_EN = (
     " ORIGINAL TIP SET: image {n} is the ORIGINAL photo of this press-on tip set as the customer uploaded it, with the "
@@ -129,8 +167,26 @@ ORIGINAL_LOW_EN = (
 )
 
 
-SCENE_STRICT_EN = "never redesign, simplify or recolor it, and "     # 장면 프롬프트의 엄격한 문장 (자연스러움 높으면 빼요)
+# 비율(%) 대신 '무엇을 어디서 가져올지' 규칙 (모델은 40% / 60% 같은 가중치를 해석하지 못해요)
+#   비율 설정(guide_original_ratio · original_ratio)은 0~33 / 34~66 / 67~100 구간으로 규칙을 고르는 데만 써요
+ORIGINAL_SOURCES_HIGH_EN = (
+    " SOURCES: which finger gets which tip = the cut-outs. Everything about each tip's design - colors, finish, "
+    "translucency, glitter, patterns, characters, 3D charms and where they sit, nail shape and length - = the original "
+    "photo (image {n}). If the two disagree, follow image {n}.")
 
+
+ORIGINAL_SOURCES_MID_EN = (
+    " SOURCES: which finger gets which tip, which way it points and how the design is laid out along the nail = the "
+    "cut-outs. Colors, finish, translucency, glitter and 3D charms = the original photo (image {n}). Where a cut-out "
+    "is clearly clipped, missing a part or has background mixed in, restore that part from image {n}.")
+
+
+ORIGINAL_SOURCES_LOW_EN = (
+    " SOURCES: which finger gets which tip, direction, layout and details = the cut-outs. Use image {n} only to "
+    "restore what a cut-out clearly lost (a clipped edge, a missing charm) and to check colors.")
+
+
+SCENE_STRICT_EN = "never redesign, simplify or recolor it, and "     # 장면 프롬프트의 엄격한 문장 (자연스러움 높으면 빼요)
 
 SCENE_NATURAL_MID_EN = (
     " NATURAL FIT (balanced): keep every design clearly recognizable - the same base color, finish, main motifs, "
@@ -195,11 +251,12 @@ SCENE_REF_ORIGINAL_EN = (
 )
 
 
+SCENE_DRINK_KEEP = ("(2) DRINK: keep the {drink_word} exactly as in image 1 - the same color, glass, liquid level, "
+                    "garnish, bubbles, foam and reflections. ")
 
 
 # 팁 비율대로 손톱 길이를 바꿨을 때 (TIP_KEEP_LENGTH) 장면 · 동그란 사진 프롬프트에서 바꿔 끼우는 문장
 OUTLINE_FOLLOW_EN = "follow the real nail's outline, free edge, curvature, angle and perspective"
-
 
 OUTLINE_KEEP_LEN_EN = ("keep each nail's LENGTH and free-edge shape exactly as laid in image 1 (they come from its "
                        "press-on tip) while following the real nail's cuticle, side walls, curvature, angle and perspective")
@@ -219,14 +276,16 @@ WORN_GUIDE_PROMPT = (
     "have been roughly laid on its nails as flat cut-outs by a program, one per finger in the right order and "
     "direction (thumb, index, middle, ring, little finger; the top of each tip at the fingertip): this placement only "
     "tells you WHICH design goes on WHICH nail and which way up. The same tips are shown one by one: {names}. "
-    "Re-render every one of these nails so the design looks naturally painted on / worn on the hand's OWN fingernail, "
+    "Re-render every one of these nails so the design looks naturally worn on the hand's OWN fingernail, "
     "not pasted: follow the real nail's outline, free edge, curvature, angle and perspective, match the photo's soft "
     "lighting, shadows, reflections and gloss, give clean cuticle and side walls, and remove every cut-out edge, "
     "rectangle, halo, seam, whitened or background patch from the tip photos and any leftover old pink polish. Use "
     "the one-by-one tip images only as the source of each design (ignore their whitened backgrounds). Every finger "
     "keeps exactly the design that is on it now, in the same direction - never move, swap, mirror or rotate a design. "
     "Do not change the designs at all: the same colors, translucency, patterns, decorations, charms, characters, "
-    "letters, positions along the nail and sizes, the same finish." + CLEAR_PAINT_EN + " "
+    "letters, positions along the nail and sizes, the same finish." " Raised 3D parts (bows, charms, rhinestones, "
+    "sculpted gel shapes, including clear ones) stay raised with their thickness, highlights and small shadows - "
+    "never flatten them into a painted pattern." + CLEAR_PAINT_EN + PARTIAL_COVER_EN + " "
     "Keep the hand, pose, skin, mirror, sweater, background and framing exactly as in image 1. "
     "No text, labels or watermarks. The tip designs are licensed originals: reproduce them exactly, never alter them."
 )

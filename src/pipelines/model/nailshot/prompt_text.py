@@ -1,50 +1,119 @@
-"""이미지 모델 지시문을 상황에 맞게 조립하는 함수들 (뾰족한 팁 · 엄지 · 끝 모양 · 원본 비율 · 자연스러움)."""
-from PIL import Image
-
-from nailshot.config import DEFAULTS, FINGERS
+"""프롬프트 조립 도우미 (뾰족한 팁 · 엄지 · 원본 비율 · 자연스러움 레벨)."""
+from nailshot.config import FINGERS
 from nailshot.images import png_bytes
-from nailshot.prompts_image import NAIL_ART_KEEP_EN, ORIGINAL_LOW_EN, ORIGINAL_MID_EN, ORIGINAL_SET_EN, POINTED_EN, POINTED_THUMB_EN, SCENE_EXACT_EN, SCENE_NATURAL_HIGH_EN, SCENE_NATURAL_MID_EN, SCENE_OBJ, SCENE_REF_GUIDE_EN, SCENE_REF_ORIGINAL_EN, SCENE_STRICT_EN, THUMB_FREE_EN, TIP_SHAPE_EN
+from nailshot.prompts_image import (
+    GUIDE_ORIGINAL_RATIO,
+    LOOK_EN,
+    NAIL_ART_KEEP_EN,
+    ORIGINAL_LOW_EN,
+    ORIGINAL_MID_EN,
+    ORIGINAL_SET_EN,
+    ORIGINAL_SOURCES_HIGH_EN,
+    ORIGINAL_SOURCES_LOW_EN,
+    ORIGINAL_SOURCES_MID_EN,
+    PHOTO_REAL_EN,
+    POINTED_EN,
+    POINTED_THUMB_EN,
+    SCENE_EXACT_EN,
+    SCENE_NATURAL_HIGH_EN,
+    SCENE_NATURAL_MID_EN,
+    SCENE_OBJ,
+    SCENE_REF_GUIDE_EN,
+    SCENE_REF_ORIGINAL_EN,
+    SCENE_STRICT_EN,
+    SET_ORIGINAL_REF,
+    THUMB_FREE,
+    THUMB_FREE_EN,
+    TIP_SHAPE_EN,
+    TIP_SHAPE_LOCK,
+)
+
+
+def add_look(prompt, settings):
+    """프롬프트에 LOOK 블록을 붙여요 (request.look_block 이 꺼져 있으면 그대로)."""
+    if not (settings or {}).get("request", {}).get("look_block", True):
+        return prompt
+    return prompt.replace(PHOTO_REAL_EN, "") + LOOK_EN
 
 
 # 뾰족한 팁(스틸레토 · 아몬드): 길고 가늘어서 방향이 조금만 틀어져도 끝이 크게 빗나가요
-#   -> luna 가 손가락마다 큐티클 · 방향을 다시 봐서 위치를 고치고, 길이 상한을 늘리고, Image-2 에 모양 · 위치 보정을 더 맡겨요
+#   -> 길이 상한을 늘리고, Image-2 에 모양 · 위치 보정을 더 맡겨요 (위치는 손으로 고친 hand_info JSON 그대로)
 POINTED_SHAPES = ("stiletto", "almond")
+
+POINTED_HELP = True
+
 POINTED_LEN_RANGE = (0.6, 1.8)        # 뾰족한 팁은 레퍼런스 손톱의 1.8배까지 길게 (보통 1.35배)
-POINTED_MAX_TURN = 25                 # luna 보정: 방향은 이 각도(도)까지만
-POINTED_MAX_SHIFT = 0.35              # luna 보정: 큐티클 위치는 손톱 폭의 이 배까지만 옮겨요
-POINTED_MIN_TURN = 8                  # luna 좌표는 손톱 폭의 0.1~0.3배쯤 흔들려요 -> 이보다 작은 회전과
-POINTED_MIN_SHIFT = 0.3               #   이보다 작은 이동만 있으면 손으로 찍은 JSON 위치가 더 정확해서 그대로 둬요
 
 
 def is_pointed(analysis):
-    return (analysis or {}).get("nail_shape") in POINTED_SHAPES
+    return POINTED_HELP and (analysis or {}).get("nail_shape") in POINTED_SHAPES
 
 
-# 엄지는 모델이 다른 손가락보다 더 많이 관여해서 다시 그려요 (모든 팁 모양)
 THUMB_PASTE_ALPHA = 0.45     # 모델에 보내는 대략 얹은 사진에서 엄지 팁의 진하기 (1 = 다른 손가락처럼 그대로, 낮을수록 '힌트'만)
 
 
 def thumb_soft(fingers):
     """모델이 다시 그리는 사진에 팁을 얹을 때 엄지만 흐리게 -> {1: 진하기} 또는 None."""
-    return {1: THUMB_PASTE_ALPHA} if 1 in (fingers or []) else None
+    return {1: THUMB_PASTE_ALPHA} if THUMB_FREE and 1 in (fingers or []) and THUMB_PASTE_ALPHA < 1 else None
+
+
+THUMB_CHAR_EN = (
+    " THUMB CHARACTER: the thumb's tip carries a character / face (see CHARACTER DIRECTION). While re-rendering the "
+    "thumb nail on the thumb's own nail bed, keep that character turned exactly as in the thumb's own tip image - the "
+    "same end of the nail for its head, the same drawing, its 3D parts (ears, bows) complete. Never turn it upright, "
+    "never flip or mirror it, even if it then looks upside down to the viewer.")
+
+
+TINY_THUMB_RATIO = 0.35    # 장면의 엄지 손톱이 검지 · 중지 · 약지 손톱(가운데 값)의 이 비율보다 작으면 엄지를 안 보이는 것으로 봐요
+
+
+def nail_area_px(g, W, H):
+    """손톱 자리(geo, 비율) -> 넓이(px²). 상자 꼭짓점이 있으면 상자, 없으면 길이 x 폭."""
+    import math
+    c = (g.get("box") or {}).get("corners")
+    if c and len(c) == 4:
+        P = [(x * W, y * H) for x, y in c]
+        return 0.5 * abs(sum(P[i][0] * P[(i + 1) % 4][1] - P[(i + 1) % 4][0] * P[i][1] for i in range(4)))
+    L = math.hypot((g["tip"][0] - g["base"][0]) * W, (g["tip"][1] - g["base"][1]) * H)
+    return L * float(g.get("w") or 0) * W
+
+
+def thumb_too_small(geo, W, H, ratio=TINY_THUMB_RATIO):
+    """장면 엄지 손톱이 다른 손톱보다 훨씬 작은지 -> (True/False, 비율)."""
+    g1 = (geo or {}).get(1)
+    others = sorted(nail_area_px(g, W, H) for k, g in (geo or {}).items() if k in (2, 3, 4))
+    if not g1 or not others:
+        return False, None
+    r = nail_area_px(g1, W, H) / max(1.0, others[len(others) // 2])
+    return r < ratio, r
+
+
+def thumb_has_character(analysis):
+    """엄지 팁에 캐릭터 · 얼굴이 있는지 (luna 가 본 팁 디자인 배치의 머리 방향)."""
+    dirs = (analysis or {}).get("tip_char_dirs") or []
+    return bool(dirs and dirs[0])
 
 
 def thumb_text(analysis, fingers=None):
     """프롬프트용: 엄지를 더 자유롭게 다시 그리라는 지시 (뾰족한 세트는 pointed_text 의 엄지 지시가 대신해요)."""
-    if is_pointed(analysis) or not (fingers is None or 1 in fingers):
+    if not THUMB_FREE or is_pointed(analysis) or not (fingers is None or 1 in fingers):
         return ""
-    return THUMB_FREE_EN
+    return THUMB_FREE_EN + (THUMB_CHAR_EN if thumb_has_character(analysis) else "")
 
 
 def pointed_text(analysis, fingers=None):
     if not is_pointed(analysis):
         return thumb_text(analysis, fingers)
     s = POINTED_EN.format(shape=(analysis or {}).get("nail_shape", "").upper())
-    return s + (POINTED_THUMB_EN if fingers is None or 1 in fingers else "")
+    if not (fingers is None or 1 in fingers):
+        return s
+    return s + POINTED_THUMB_EN + (THUMB_CHAR_EN if thumb_has_character(analysis) else "")
 
 
 def tip_shape_text(analysis, tips):
-    """세트 팁의 끝 모양을 이름 + 설명으로 모든 손톱에 똑같이 못 박는 프롬프트 문장 (장면 사진 · 동그란 사진 모두)."""
+    """세트 팁의 끝 모양을 모든 손톱에 똑같이 - 프롬프트 문장. 모양을 모르면 ''."""
+    if not TIP_SHAPE_LOCK:
+        return ""
     s = (analysis or {}).get("nail_shape")         # luna 가 팁 사진을 보고 고른 모양 (프로그램 추정은 부정확해서 안 써요)
     if s not in TIP_SHAPE_EN:
         return (" FREE-EDGE SHAPE: copy the free-edge outline of each tip image exactly (the same corners, curve or "
@@ -56,40 +125,46 @@ def tip_shape_text(analysis, tips):
             "do not mix shapes between fingers.")
 
 
-def _banner_pct(settings, key):
-    """settings.yaml banner.<key> (0~100) -> 0~1. 숫자가 아니면 기본값"""
+def guide_orig_ratio(settings=None):
+    """settings.yaml banner.guide_original_ratio (0~100) -> 0~1. 동그란 사진을 그릴 때 [올린 원본 사진] 을 따르는 비율
+    (나머지 = 엄지~새끼로 나눈 팁). 장면의 original_ratio 와는 따로예요."""
+    if not SET_ORIGINAL_REF:
+        return 0.0
     try:
-        v = float(settings["banner"][key])
+        v = float((settings or {}).get("banner", {}).get("guide_original_ratio", GUIDE_ORIGINAL_RATIO * 100))
     except (TypeError, ValueError):
-        v = float(DEFAULTS["banner"][key])
+        v = GUIDE_ORIGINAL_RATIO * 100
     return max(0.0, min(100.0, v)) / 100.0
 
 
-def guide_orig_ratio(settings):
-    """동그란 사진을 그릴 때 [올린 원본 사진] 을 따르는 비율 0~1 (나머지 = 엄지~새끼로 나눈 팁)."""
-    return _banner_pct(settings, "guide_original_ratio")
-
-
 def orig_ratio(settings):
-    """레퍼런스 장면을 그릴 때 [올린 원본 사진] 을 따르는 비율 0~1 (나머지 = 동그란 사진)."""
-    return _banner_pct(settings, "original_ratio")
+    """settings.yaml banner.original_ratio (0~100) -> 0~1. 레퍼런스 장면을 그릴 때 [올린 원본 사진] 을 따르는 비율
+    (나머지 = 동그란 사진). 동그란 사진에는 쓰지 않아요 (guide_orig_ratio)."""
+    try:
+        v = float((settings or {}).get("banner", {}).get("original_ratio", 70))
+    except (TypeError, ValueError):
+        v = 70.0
+    return max(0.0, min(100.0, v)) / 100.0 if SET_ORIGINAL_REF else 0.0
 
 
 def original_set_text(n, ratio):
-    """원본 비중(0~1)에 맞는 프롬프트 문장 + 비중 안내. 0 이면 ''."""
+    """원본 비중(0~1) 구간에 맞는 프롬프트 문장 + 출처 규칙. 0 이면 ''."""
     if ratio <= 0:
         return ""
-    body = (ORIGINAL_SET_EN if ratio >= 0.67 else ORIGINAL_MID_EN if ratio >= 0.34 else ORIGINAL_LOW_EN).format(n=n)
-    pct = int(round(ratio * 100))
-    return body + (f" WEIGHTING: rely about {pct}% on the original photo (image {n}) and {100 - pct}% on the program's "
-                   f"cut-outs for each nail's appearance.")
+    if ratio >= 0.67:
+        body, rule = ORIGINAL_SET_EN, ORIGINAL_SOURCES_HIGH_EN
+    elif ratio >= 0.34:
+        body, rule = ORIGINAL_MID_EN, ORIGINAL_SOURCES_MID_EN
+    else:
+        body, rule = ORIGINAL_LOW_EN, ORIGINAL_SOURCES_LOW_EN
+    return body.format(n=n) + rule.format(n=n)
 
 
 def rough_soft(fingers, ratio=None):
     """모델이 다시 그릴 사진에 팁을 얹을 때 손가락마다 진하기 -> {손가락: 진하기} (엄지는 더 흐리게).
     ratio(원본 비중 0~1)가 클수록 잘라낸 팁을 흐리게 얹어요: 0 -> 그대로(1.0), 100% -> 0.3. 원본을 안 보내면 엄지만."""
     r = 0.43 if ratio is None else ratio
-    if r <= 0:
+    if not SET_ORIGINAL_REF or r <= 0:
         return thumb_soft(fingers)
     a = max(0.3, min(1.0, 1.0 - 0.7 * r))
     sf = {k: a for k in (fingers or [])}
@@ -100,16 +175,21 @@ def rough_soft(fingers, ratio=None):
 
 def original_set_image(design, ratio=1.0):
     """Image-2 에 보낼 팁 세트 원본 사진 (긴 쪽 1536px 까지) -> (파일 이름, PNG 바이트, 형식) 또는 None (원본 비중 0 이면 안 보내요)."""
-    if design is None or ratio <= 0:
+    if design is None or not SET_ORIGINAL_REF or ratio <= 0:
         return None
+    from PIL import Image
     d = design.convert("RGB").copy()
     d.thumbnail((1536, 1536), Image.LANCZOS)
     return ("original_tip_set.png", png_bytes(d), "image/png")
 
 
 def natural_level(settings):
-    """레퍼런스 장면 사진에 네일을 얼마나 자연스럽게(vs 정확히 복사) 입힐지 0~1."""
-    return _banner_pct(settings, "natural_level")
+    """settings.yaml banner.natural_level (0~100) -> 0~1. 레퍼런스 장면 사진에 네일을 얼마나 자연스럽게(vs 정확히 복사) 입힐지."""
+    try:
+        v = float((settings or {}).get("banner", {}).get("natural_level", 50))
+    except (TypeError, ValueError):
+        v = 50.0
+    return max(0.0, min(100.0, v)) / 100.0
 
 
 def scene_natural_prompt(prompt, level, exact_extra=False):
@@ -123,18 +203,43 @@ def scene_natural_prompt(prompt, level, exact_extra=False):
     return prompt + SCENE_NATURAL_MID_EN
 
 
-def scene_ref_text(g, o, side, nat):
-    """장면 프롬프트의 참고 사진 설명 + 비율. g/o = 동그란 사진 / 원본 사진의 이미지 번호 (안 보내면 None)."""
+def scene_ref_text(g, o, side, nat, tip_detail=False):
+    """장면 프롬프트의 참고 사진 설명 + 비율. g/o = 동그란 사진 / 원본 사진의 이미지 번호 (안 보내면 None).
+    tip_detail = 손가락별 원본 팁 사진도 보내요 -> 디자인 디테일은 그 사진들이 기준 (비율 문장 대신)."""
     t = (SCENE_REF_GUIDE_EN.format(g=g, side=side) if g else "") + (SCENE_REF_ORIGINAL_EN.format(o=o) if o else "")
-    if g and o:
-        pg = int(round(nat * 100))
-        t += (f"WEIGHTING: for each nail's appearance rely about {pg}% on the worn example (image {g}) and "
-              f"{100 - pg}% on the original photo (image {o}); which finger gets which tip is the same in both.")
+    if tip_detail:         # 동그란 사진이 틀린 디자인을 그렸어도 따라가지 않게: 손가락별 디자인은 팁 사진이 정해요
+        t = t.replace("read from it which design goes on which finger and how each looks when worn",
+                      "use it for where each nail sits and how a worn nail looks (it is a re-drawn preview and may "
+                      "show a wrong design on a finger)")
+        return t + ("Which finger gets which design and every design detail: the per-finger tip images (DESIGN "
+                    "DETAIL SOURCE below)" + (f" and image {o}" if o else "") + "; the FINGER MAP below only says "
+                    "where each finger's nail is.")
+    if g and o:            # nat = 동그란 사진 비중 -> 구간별 출처 규칙
+        if nat >= 0.67:
+            t += (f"SOURCES: each nail's design, nail shape, length and direction = the worn example (image {g}); use "
+                  f"image {o} only to check true colors and charms.")
+        elif nat >= 0.34:
+            t += (f"SOURCES: which finger gets which tip, direction, nail shape and length = the worn example (image "
+                  f"{g}); colors, finish, translucency, glitter, patterns and charms = the original photo (image {o}).")
+        else:
+            t += (f"SOURCES: every design detail - colors, finish, patterns, charms and where they sit = the original "
+                  f"photo (image {o}); which finger gets which tip and which way it points = the worn example (image "
+                  f"{g}).")
+        t += " Which finger gets which tip is the same in both."
     elif g:
         t += f"Image {g} is the only design source."
     else:
         t += f"Image {o} is the only design source: tip 1 goes on the thumb ... tip 5 on the little finger."
     return t
+
+
+# 세트에 같은(비슷한) 디자인이 여러 번 나올 때: '같은 디자인 두 번 금지' 규칙 때문에 모델이 한 손가락 디자인을 빼고
+#   나머지를 한 칸씩 밀어 그리는 일이 있었어요 (예: 검지 · 새끼가 같은 빨강) -> 자기 번호 팁 기준으로 말해요
+SAME_DESIGN_RULE_EN = (
+    "Each finger shows ONLY its own tip (by its tip number) - never copy a neighbouring finger's design onto it and "
+    "never leave a listed finger without its own design. Some sets repeat a design: when two fingers' own tips look "
+    "the same (e.g. two plain red tips), that same design correctly appears on BOTH of those fingers - never skip, "
+    "swap or shift designs to avoid a repeat.")
 
 
 def scene_fingers_text(fingers, analysis=None, g=None, o=None):
@@ -143,24 +248,30 @@ def scene_fingers_text(fingers, analysis=None, g=None, o=None):
     보이는 손가락마다 팁 번호를, 빠지는 팁은 luna 설명(tips_en)으로 어떤 디자인인지 짚어 줘요 (구별용, 그리는 데는 안 씀)."""
     names = ", ".join(FINGERS[k - 1] for k in fingers)
     gone = [k for k in range(1, 6) if k not in fingers]
-    if not gone:
-        return names, ""
     tips = [str(t).strip().rstrip(".") for t in ((analysis or {}).get("tips_en") or []) if str(t).strip()]
-    desc = lambda k: (f" ({tips[k - 1][:90]})" if len(tips) >= 5 and k <= len(tips) else "")
-    skip = "; ".join(f"the {FINGERS[k - 1]}'s tip" + (f" = tip {k} in image {o}" if o else "") + desc(k) for k in gone)
+    desc = lambda k, n=90: (f" ({tips[k - 1][:n]})" if len(tips) >= 5 and k <= len(tips) else "")
     keep = "; ".join(f"{FINGERS[k - 1]} = tip {k}" + (f" in image {o}" if o else "")
-                     + (" (the rightmost tip)" if k == 5 and o else "") for k in fingers)
+                     + (" (the rightmost tip)" if k == 5 and o else "") + desc(k, 70) for k in fingers)
+    if not gone:           # 다 보여도 손가락마다 자기 팁 번호 + 짧은 설명으로 짚어 줘요
+        return names, f". Each finger's own tip: {keep}"
+    skip = "; ".join(f"the {FINGERS[k - 1]}'s tip" + (f" = tip {k} in image {o}" if o else "") + desc(k) for k in gone)
     return names, (f" (not in this photo: {', '.join(FINGERS[k - 1] for k in gone)}). HIDDEN FINGER RULE: {skip} - "
-                   f"is NOT used: its design must appear on NO nail of image 1, not even on a finger that sits where "
-                   f"it sits in the worn example. Each visible finger keeps its own tip: {keep}. Match by finger "
-                   f"identity, never by position (e.g. the lowest nail in the worn example may be the thumb, while "
-                   f"the lowest nail in image 1 is the little finger)")
+                   f"is NOT used as its own design: do not draw it for the missing finger and not on a finger that sits "
+                   f"where it sits in the worn example. Each visible finger keeps its own tip: {keep}. If a visible "
+                   f"finger's own tip looks like the hidden finger's tip, that visible finger still gets its own tip "
+                   f"(the look-alike design appears on it - that is correct). Match by finger identity, never by "
+                   f"position (e.g. the lowest nail in the worn example may be the thumb, while the lowest nail in "
+                   f"image 1 is the little finger)")
 
 
 def guide_natural_level(settings):
-    """동그란 사진에 네일을 얼마나 자연스럽게(vs 정확히 복사) 입힐지 0~1.
-    0~33 = 정확히 복사, 34~66 = 균형, 67~100 = 자연스러움 최우선."""
-    return _banner_pct(settings, "guide_natural_level")
+    """settings.yaml banner.guide_natural_level (0~100) -> 0~1. 동그란 사진에 네일을 얼마나 자연스럽게(vs 정확히 복사) 입힐지.
+    0~33 = 정확히 복사, 34~66 = 균형, 67~100 = 자연스러움 최우선 (예전 고정값 = 100)."""
+    try:
+        v = float((settings or {}).get("banner", {}).get("guide_natural_level", 100))
+    except (TypeError, ValueError):
+        v = 100.0
+    return max(0.0, min(100.0, v)) / 100.0
 
 
 def scene_object(category):
@@ -168,3 +279,244 @@ def scene_object(category):
         if k in (category or ""):
             return v
     return ("a drink or an object", "drink or the liquid in the object")
+
+
+FINGER_NAMES_EN = ("thumb", "index finger", "middle finger", "ring finger", "little finger")
+
+
+def tip_layout_for(tips, hints):
+    """팁마다 luna 디자인 배치 (세트 사진 가로 위치로 1:1 짝) -> [배치 목록 또는 None].
+    두 팁이 같은 배치에 짝지어지거나(luna 가 센 팁 수가 다름) 팁 간격의 절반보다 멀면 그 팁은 None
+    -> 다른 손가락의 배치(캐릭터 방향 · 무늬 구간)가 붙지 않게."""
+    tips = tips or []
+    lays = [(x, it) for x, it in ((hints or {}).get("layouts") or []) if it]
+    sxs = [t.info.get("set_x") for t in tips]
+    if not lays:
+        return [None] * len(tips)
+    if any(s is None for s in sxs):
+        return [L[1] for L in lays] if len(lays) == len(tips) else [None] * len(tips)
+    pick = [min(range(len(lays)), key=lambda j: abs(lays[j][0] - s)) for s in sxs]
+    xs = sorted(sxs)
+    gaps = sorted(b - a for a, b in zip(xs, xs[1:]))
+    tol = 0.5 * gaps[len(gaps) // 2] if gaps else 1.0
+    out = [lays[j][1] if pick.count(j) == 1 and abs(lays[j][0] - sxs[k]) <= tol else None for k, j in enumerate(pick)]
+    bad = [k + 1 for k, o in enumerate(out) if o is None]
+    if bad:
+        print(f"  [디자인 배치] luna 팁 {len(lays)}개 · 자른 팁 {len(tips)}개 - {bad}번 팁은 짝이 1:1로 맞지 않아 배치를 안 써요")
+    return out
+
+
+_HEAD_EN = {"top": "toward the FREE EDGE (fingertip end)", "bottom": "toward the CUTICLE",
+            "left": "toward the LEFT side of its tip image", "right": "toward the RIGHT side of its tip image"}
+
+
+def character_dir_hints(tips, hints):
+    """캐릭터 · 얼굴이 있는 팁 -> 손가락별 '머리가 어느 쪽' 문장 (없으면 None). 모델이 캐릭터를 바로 세우는 걸 막아요."""
+    out = []
+    for k, items in enumerate(tip_layout_for(tips, hints)):
+        cs = [it for it in (items or []) if it.get("head") in _HEAD_EN and it.get("kind") in ("character", "charm3d", "other")]
+        if not cs or k >= len(FINGER_NAMES_EN):
+            out.append(None)
+            continue
+        what = "character / face" if ORNAMENT_SHAPE_FROM_IMAGES else cs[0]["what"]
+        out.append(f"{FINGER_NAMES_EN[k]}: the {what} has the top of its head {_HEAD_EN[cs[0]['head']]}"
+                   + (", so it is drawn upside down on the nail" if cs[0]["head"] == "bottom" else ""))
+    return out
+
+
+ZONE_KINDS_3D = ("character", "charm3d")
+
+ZONE_HEAD_EN = " DESIGN ZONES (measured on each tip photo; 0% = free edge, 100% = cuticle): "
+
+ZONE_TAIL_EN = (". Keep every pattern, color and plain area inside its own zone on its own nail - never spread a "
+                "pattern into a plain zone and never copy a pattern from a neighbouring finger, even when two fingers "
+                "have a similar pattern. If a zone disagrees with the nail design you see in the images, follow the "
+                "images.")
+
+
+def _zone_part(it):
+    side = f" on the {it['side']}" if it.get("side") in ("left", "right") else ""
+    if ORNAMENT_SHAPE_FROM_IMAGES and it.get("kind") in ZONE_KINDS_3D:     # 비즈 · 참 · 캐릭터는 이름을 안 써요 (모양은 사진에서)
+        name = "3D character" if it.get("kind") == "character" else "3D ornament"
+        return f"{name} (shape as in its own tip image) {it['fe']:.0f}-{it['fe_end']:.0f}%{side}"
+    raised = " (3D)" if it.get("kind") in ZONE_KINDS_3D and "3d" not in it["what"].lower() else ""
+    return f"{it['what'][:40]}{raised} {it['fe']:.0f}-{it['fe_end']:.0f}%{side}"
+
+
+def tip_zone_hints(tips, hints):
+    """팁마다 luna 가 세트 확인에서 잰 무늬 구간 문장 (손톱 끝 0% ~ 뿌리 100%) -> [문장 또는 None].
+    손톱 전체가 한 디자인(모든 구간이 0~100%)이면 None (적을 게 없어요). 짝이 1:1로 안 맞는 팁도 None."""
+    out = []
+    for k, items in enumerate(tip_layout_for(tips, hints)):
+        its = [it for it in (items or []) if str(it.get("what") or "").strip()][:4]
+        split = any(it["fe"] > 5 or it["fe_end"] < 95 for it in its)
+        if k >= len(FINGER_NAMES_EN) or not split:
+            out.append(None)
+            continue
+        out.append(f"{FINGER_NAMES_EN[k]}: " + ", ".join(_zone_part(it) for it in its))
+    return out
+
+
+def zone_text(analysis, fingers):
+    """프롬프트용: 손가락별 무늬 구간 (구간이 나뉜 손가락만). 없으면 빈 문장."""
+    zs = (analysis or {}).get("tip_zones") or []
+    lines = [zs[f - 1] for f in (fingers or []) if 1 <= f <= len(zs) and zs[f - 1]]
+    return (ZONE_HEAD_EN + " | ".join(lines) + ZONE_TAIL_EN) if lines else ""
+
+
+def tip_ornaments(analysis, fingers):
+    """장식이 확인된 팁만 손가락 번호로 반환해요 -> {팁 번호: [(설명, 입체 여부, 위치 · 방향 문장), ...]}.
+    raised 가 없으면(예전 인식 결과) 입체로 봐요 - 평면으로 그려지는 것보다 덜 위험해요.
+    위치 · 방향은 luna 가 손가락별로 자른 팁(위 = 손톱 끝)에서 잰 값이에요. 없으면(예전 결과) 빈 문장."""
+    ornaments = {}
+    for item in (analysis or {}).get("tip_ornaments") or []:
+        if isinstance(item, dict) and type(item.get("tip")) is int and item["tip"] in fingers:
+            detail = item.get("detail")
+            if isinstance(detail, str) and detail.strip():
+                ornaments.setdefault(item["tip"], []).append(
+                    (detail.strip()[:140], item.get("raised") is not False, ornament_place_text(item)))
+    return ornaments
+
+
+_SIDE_EN = {"left": "on the left side of the nail", "center": "centered across the nail",
+            "right": "on the right side of the nail"}
+_POINT_EN = {"free_edge": "the free edge", "cuticle": "the cuticle", "left": "the nail's left side",
+             "right": "the nail's right side"}
+
+
+def _num(v, lo, hi):
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return max(lo, min(hi, x)) if x == x else None
+
+
+def _angle_text(v):
+    """장식 주축 각도 (손톱 가로 방향 기준, 오른쪽 끝이 손톱 끝 쪽으로 올라가면 +) -> 문장 또는 ''"""
+    ang = _num(v, -90, 90)
+    if ang is None:
+        return ""
+    if abs(ang) <= 12:
+        return "its main axis lies straight across the nail"
+    if abs(ang) >= 78:
+        return "its main axis runs along the nail"
+    return (f"its main axis is tilted {abs(ang):.0f} degrees from straight across, its right end "
+            + ("up toward the free edge" if ang > 0 else "down toward the cuticle"))
+
+
+def ornament_place_text(item):
+    """luna 가 잰 장식 위치 · 방향 -> 영어 문장 (손톱 끝을 위로 놓고 본 기준). 잰 값이 없으면 ''."""
+    a, b = _num(item.get("start_pct"), 0, 100), _num(item.get("end_pct"), 0, 100)
+    bits = []
+    if a is not None and b is not None:
+        a, b = sorted((a, b))
+        bits.append(f"at {a:.0f}-{b:.0f}% of the length")
+    if item.get("side") in _SIDE_EN:
+        bits.append(_SIDE_EN[item["side"]])
+    ang = _angle_text(item.get("angle_deg"))
+    if ang:
+        bits.append(ang)
+    if item.get("points_to") in _POINT_EN:
+        bits.append(f"top faces {_POINT_EN[item['points_to']]}")
+    how = "" if ORNAMENT_SHAPE_FROM_IMAGES else str(item.get("orientation_en") or "").strip().rstrip(".")[:80]
+    if how:
+        bits.append(how)
+    if not bits:
+        return ""
+    return "; ".join(bits)
+
+
+ORNAMENT_SHAPE_FROM_IMAGES = True   # 비즈 · 큐빅 · 진주 · 참 모양은 글로 적지 않고 그 손가락 팁 사진 + 원본 세트 사진의 같은 팁만 보고
+                                    #   그대로 옮기게 해요 (luna 가 '리본 · 꽃 모양'처럼 이름을 잘못 붙이면 그 글대로 그려져서)
+                                    #   글에는 손가락 · 개수 · 위치 · 각도만 남아요. False = 예전처럼 luna 설명을 글로 보냄
+
+ORNAMENT_LOOK_HEAD_EN = (" ATTACHED ORNAMENTS (beads, rhinestones, pearls, charms, 3D shapes - finger by finger, "
+                         "where each one sits): ")
+
+ORNAMENT_LOOK_EN = (" The ornaments' look is deliberately NOT described in words. For each finger look ONLY at that "
+                    "finger's own tip image and the same tip in the original tip-set photo, and copy every ornament "
+                    "exactly as it is there: its outline shape (whatever it is - a cross, hook, letter, heart, star, "
+                    "bead outline, character ...), the number, size, color and arrangement of its stones, beads or "
+                    "pearls, and its direction. Never turn it into a different shape (no bow, flower or heart that is "
+                    "not there), never simplify or tidy it up, never add ornaments, and never take an ornament from a "
+                    "neighbouring finger's image.")
+
+ORNAMENT_HEAD_EN = (" ATTACHED ORNAMENTS (keep each one only on its own finger, with its count, exactly as in its tip "
+                    "image): ")
+
+ORNAMENT_RAISED_EN = (" Every ornament marked 3D is RAISED: it stands up off the nail surface with real thickness, "
+                      "rounded edges, its own highlights and a small soft shadow on the nail (clear or jelly parts stay "
+                      "see-through but still thick) - never flatten it into a printed, painted or outlined pattern.")
+
+ORNAMENT_PLACE_EN = (" PLACEMENT was measured on each tip with its free edge up (0% = free edge, 100% = cuticle; "
+                     "left / right as seen in that tip): put every ornament at exactly that spot and angle on its worn "
+                     "nail, measured the same way from that nail's free edge, even if the worn example shows it "
+                     "elsewhere or turned.")
+
+
+def _look_refs(finger, tip_refs, orig_ref):
+    """장식 모양을 볼 그림: 그 손가락 팁 사진 + 원본 세트 사진의 같은 팁 (왼쪽부터 1 엄지 ... 5 새끼)"""
+    refs = [tip_refs[finger]] if tip_refs.get(finger) else []
+    if orig_ref and not any(orig_ref in r for r in refs):
+        refs.append(f"tip {finger} from the left in {orig_ref}")
+    return refs
+
+
+def ornament_text(analysis, fingers, tip_refs, worn_refs=None, orig_ref=None):
+    """장식이 있는 손가락만: 손가락마다 장식 · 3D 여부 · 잰 위치와 방향 한 줄씩 + 공통 규칙은 한 번만.
+    ORNAMENT_SHAPE_FROM_IMAGES 면 장식 모양은 글로 안 쓰고 그 손가락 팁 사진(+ 원본 세트 사진의 같은 팁)만 가리켜요.
+    orig_ref = 원본 세트 사진 이름 (예: 'image 7') - 없으면 팁 사진만."""
+    orn = tip_ornaments(analysis, fingers)
+    if not orn:
+        return ""
+    look = ORNAMENT_SHAPE_FROM_IMAGES
+    lines, any_raised, any_place = [], False, False
+    for finger, items in orn.items():
+        if look:
+            src = _look_refs(finger, tip_refs, orig_ref)
+            refs = [f"copy its exact shape only from {' and '.join(src)}"] if src else []
+        else:
+            refs = [f"details from {tip_refs[finger]}"] if tip_refs.get(finger) else []
+        if (worn_refs or {}).get(finger):
+            refs.append(f"fit to the nail's angle and curvature with {worn_refs[finger]}")
+        for n, (detail, raised, place) in enumerate(items, 1):
+            any_raised, any_place = any_raised or raised, any_place or bool(place)
+            what = (f"ornament {n} of {len(items)}" if len(items) > 1 else "one ornament") if look else detail.rstrip(".")
+            lines.append(f"{FINGERS[finger - 1]}: {what} ({'3D' if raised else 'flat'})"
+                         + (f" - placement: {place}" if place else "") + (f" - {', '.join(refs)}" if refs else ""))
+    return ((ORNAMENT_LOOK_HEAD_EN if look else ORNAMENT_HEAD_EN) + " | ".join(lines) + "."
+            + (ORNAMENT_LOOK_EN if look else "")
+            + (ORNAMENT_RAISED_EN if any_raised else "") + (ORNAMENT_PLACE_EN if any_place else "")
+            + " Keep them on partially visible nails too.")
+
+
+def character_dir_text(analysis, fingers):
+    hs = (analysis or {}).get("tip_char_dirs") or []
+    lines = [hs[f - 1] for f in (fingers or []) if 1 <= f <= len(hs) and hs[f - 1]]
+    if not lines:
+        return ""
+    return (" CHARACTER DIRECTION (measured on the tip photos): " + " | ".join(lines) + ". Keep every character, "
+            "face or figure turned exactly like this relative to its nail - same end of the nail, same angle - even "
+            "if it then looks sideways or upside down to the viewer. Never rotate it upright, never move it to the "
+            "other end of the nail and never redraw it in another pose.")
+
+
+def _layout_final(items, up):
+    """luna 가 본 팁 디자인 배치(사진 위쪽 끝부터 %) -> 최종 팁 방향 기준 (손톱 끝 = 0%, 뿌리 = 100%).
+    사진이 상하 뒤집히면(up=False) 위아래 % 도 뒤집어요. 좌우는 그대로."""
+    out = []
+    for it in items or []:
+        try:
+            a, b = sorted((max(0.0, min(100.0, float(it.get("start_pct", it.get("from_top", 0))))),
+                           max(0.0, min(100.0, float(it.get("end_pct", it.get("to_top", 100)))))))
+        except (TypeError, ValueError):
+            continue
+        if not up:
+            a, b = 100.0 - b, 100.0 - a
+        hd = it.get("head") or "none"
+        if not up and hd in ("top", "bottom"):                     # 상하 거울 뒤집기 -> 머리 위아래도 뒤집혀요
+            hd = "bottom" if hd == "top" else "top"
+        out.append({"what": str(it.get("what") or "").strip()[:80], "kind": it.get("kind") or "other",
+                    "fe": a, "fe_end": b, "side": it.get("side") or "center", "head": hd})
+    return out

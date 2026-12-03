@@ -1,3 +1,4 @@
+"""토큰 · 비용 기록 (logs/nailshot_usage_log.csv)."""
 import csv
 import json
 import os
@@ -5,6 +6,7 @@ import threading
 from datetime import datetime
 
 from nailshot.config import PRICES_FILE, USAGE_LOG
+from nailshot.report import run_step
 
 
 # ----------------------------------------------------------------------------------------------
@@ -29,19 +31,16 @@ LOG_FIELDS = ["time", "hand", "model", "quality", "complexity", "size", "seconds
 class CostTracker:
     def __init__(self):
         self.lock = threading.Lock()
-        os.makedirs(os.path.dirname(USAGE_LOG), exist_ok=True)   # 레포의 logs/ (커밋 안 함)
         self.reload_prices()
-        today = datetime.now().strftime("%Y-%m-%d")
-        self.today = {"date": today, "count": 0, "usd": 0.0}
+        self.today = {"date": "", "count": 0, "usd": 0.0}
         self.total = {"count": 0, "usd": 0.0}
-        olds = self._archive_old_log()
-        for path in olds + [USAGE_LOG]:   # 껐다 켜도 누적이 이어지게
-            if os.path.isfile(path):
-                self._add_log(path, today)
+        today = datetime.now().strftime("%Y-%m-%d")
+        self.today["date"] = today
+        self._load_totals(today)
 
     @staticmethod
-    def _archive_old_log():
-        """예전 형식(열이 다름)이면 이름을 바꿔 보관하고 새로 시작 -> [보관한 파일]"""
+    def _keep_old_log():
+        """예전 형식(열이 다름)이면 이름을 바꿔 보관하고 새로 시작 -> 보관한 파일 목록"""
         if not os.path.isfile(USAGE_LOG):
             return []
         try:
@@ -56,22 +55,22 @@ class CostTracker:
         except Exception:
             return []
 
-    def _add_log(self, path, today):
-        try:
-            with open(path, encoding="utf-8-sig", newline="") as f:
-                for row in csv.DictReader(f):
-                    usd = float(row.get("usd") or 0)
-                    self.total["count"] += 1
-                    self.total["usd"] += usd
-                    if (row.get("time") or "").startswith(today):
-                        self.today["count"] += 1
-                        self.today["usd"] += usd
-        except Exception as e:
-            print("usage_log.csv 를 읽지 못했어요 (새로 기록해요):", e)
-
-    def krw_of(self, usd):
-        """달러 -> 원 (환율이 없거나 가격을 모르면 None)"""
-        return usd * self.krw if usd is not None and self.krw else None
+    def _load_totals(self, today):
+        os.makedirs(os.path.dirname(USAGE_LOG), exist_ok=True)
+        for path in self._keep_old_log() + [USAGE_LOG]:   # 껐다 켜도 누적이 이어지게
+            if not os.path.isfile(path):
+                continue
+            try:
+                with open(path, encoding="utf-8-sig", newline="") as f:
+                    for row in csv.DictReader(f):
+                        usd = float(row.get("usd") or 0)
+                        self.total["count"] += 1
+                        self.total["usd"] += usd
+                        if (row.get("time") or "").startswith(today):
+                            self.today["count"] += 1
+                            self.today["usd"] += usd
+            except Exception as e:
+                print("usage_log.csv 를 읽지 못했어요 (새로 기록해요):", e)
 
     def reload_prices(self):
         try:
@@ -148,6 +147,8 @@ class CostTracker:
                     w.writerow(row)
             except PermissionError:
                 print("  ! usage_log.csv 가 엑셀에서 열려 있어 기록하지 못했어요. 엑셀을 닫아 주세요.")
+            run_step(hand, model, seconds, quality, size, t["text_in"] + t["image_in"], t["text_out"] + t["image_out"],
+                     image_usd if usage is not None else (0.0 if model == "tip-paste" else None))
             shown = None if usd is None else usd + (an_usd or 0)      # 이번 결과 비용 = 생성 + (이 사진 첫 사용이면) 인식
             info = {**t, "model": model, "quality": quality, "complexity": complexity or "",
                     "usd": shown, "krw": shown * self.krw if shown is not None and self.krw else None,
@@ -158,6 +159,8 @@ class CostTracker:
     def record_analysis_only(self, an, hand, label="(인식만, 생성 안 함)"):
         """인식만 하고 생성은 안 한 경우(네일 없는 사진 등)도 비용은 나가니 기록해요. 배너 계획서 비용도 여기로."""
         usd = an.get("usd")
+        run_step(hand, an.get("model", ""), an.get("seconds"), an.get("reasoning_effort", ""), "", an.get("input"),
+                 an.get("output"), usd)
         with self.lock:
             today = datetime.now().strftime("%Y-%m-%d")
             if self.today["date"] != today:

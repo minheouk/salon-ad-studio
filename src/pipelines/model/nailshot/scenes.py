@@ -1,4 +1,4 @@
-"""장면 사진(nailhand) 목록과 레퍼런스 손 정보(손가락 · 손톱 위치 JSON) 읽기."""
+"""장면 사진(nailhand) · 참조용 손(reference) 목록과 손 정보 JSON 읽기."""
 import glob
 import json
 import os
@@ -39,6 +39,19 @@ def scene_path(scene_id):
     if not p.startswith(root + os.sep) or not os.path.isfile(p) or os.path.splitext(p)[1].lower() not in EXTS:
         return None
     return p
+
+
+# 레퍼런스(nailhand) 손 정보 파일 - 서버는 읽기만 하고 절대 쓰지 않아요. 틀리면 직접 고치고 서버를 다시 켜요.
+#   hand_side.json     {"폴더/사진.png": "left" | "right"}        사진의 (주된) 손이 왼손인지 오른손인지
+#   thumb_visible.json {"폴더/사진.png": true | false}            엄지 손톱이 보이는지
+#   hand_fingers.json  {"폴더/사진.png": {"hands": [{"side", "fingers": [{"finger", "visible", "x", "y"}]}]}}
+#                      손가락별 손톱 위치 (x, y = 사진 가로·세로 0~1). 첫 번째 손이 주된 손
+#   nail_positions.json {"폴더/사진.png": {"thumb" ~ "little": {"visible", "tip": [x, y], "base": [x, y], "w"}}}
+#                      팁 직접 붙이기용 손톱 끝(tip) · 손톱 뿌리(base) · 폭(w, 사진 가로 비율). 주된 손에만 써요
+#   겹치면 hand_side.json · thumb_visible.json 이 이겨요 (주된 손에만 적용)
+REF_SIDE_FILE, REF_THUMB_FILE, REF_FINGERS_FILE = "hand_side.json", "thumb_visible.json", "hand_fingers.json"
+
+REF_POS_FILE = "nail_positions.json"
 
 
 def _parse_box(b):
@@ -112,30 +125,38 @@ def _read_json_loose(path):
         return {}
 
 
-# 손 정보 파일 4개 (hand_info/nailhand/ 와 hand_info/reference/ 에 같은 형식, 서버는 읽기만)
-#   hand_side.json     {"폴더/사진.png": "left" | "right"}        사진의 (주된) 손이 왼손인지 오른손인지
-#   thumb_visible.json {"폴더/사진.png": true | false}            엄지 손톱이 보이는지
-#   hand_fingers.json  {"폴더/사진.png": {"hands": [{"side", "fingers": [{"finger", "visible", "x", "y"}]}]}}
-#                      손가락별 손톱 위치 (x, y = 사진 가로·세로 0~1). 첫 번째 손이 주된 손
-#   nail_positions.json {"폴더/사진.png": {"thumb" ~ "little": {"visible", "tip": [x, y], "base": [x, y], "w"}}}
-#                      손톱 끝(tip) · 손톱 뿌리(base) · 폭(w, 사진 가로 비율). 주된 손에만 써요
-#   겹치면 hand_side.json · thumb_visible.json 이 이겨요 (주된 손에만 적용)
-SIDE_FILE, THUMB_FILE, FINGERS_FILE = "hand_side.json", "thumb_visible.json", "hand_fingers.json"
-POS_FILE = "nail_positions.json"
-FINGER_KO = ("엄지", "검지", "중지", "약지", "새끼")
+def _strip_meta(d):
+    """'_' 로 시작하는 설명용 키는 빼요."""
+    return {str(k): v for k, v in d.items() if not str(k).startswith("_")} if isinstance(d, dict) else {}
 
-# 참조용 손 사진 (거울 잡은 손): 사진은 data 의 nailshot/reference/, 위 4개 파일은 hand_info/reference/
-#   레퍼런스 손이 왼손이면 banner.guide_left, 오른손이면 banner.guide_right 사진을 골라
-#   팁을 엄지~새끼 순서 · 방향대로 씌우고 (Image-2) 결과 사진 빈 곳에 동그랗게 넣어요
+
+def _find_key(d, name):
+    """사진 이름으로 값 찾기 (확장자가 달라도 같은 사진으로)."""
+    if name in d:
+        return d[name]
+    stem = os.path.splitext(name)[0]
+    return next((v for k, v in d.items() if os.path.splitext(k)[0] == stem), None)
+
+
+def _find_photo(folder, name):
+    """folder 안의 사진 경로 (확장자가 달라도 찾아요). 없으면 None."""
+    p = os.path.join(folder, name)
+    if os.path.isfile(p):
+        return p
+    if not os.path.isdir(folder):
+        return None
+    stem = os.path.splitext(name)[0]
+    return next((os.path.join(folder, f) for f in os.listdir(folder)
+                 if os.path.splitext(f)[0] == stem and os.path.splitext(f)[1].lower() in EXTS), None)
 
 
 def _first_hand(hf):
-    """hand_fingers.json 한 사진 -> 주된 손 dict (없으면 {})"""
+    """hand_fingers.json 한 사진 -> 첫 번째(주된) 손 dict."""
     return ((hf or {}).get("hands") or [{}])[0] if isinstance(hf, dict) else {}
 
 
-def _geo_by_finger(e, h0, label, hidden=()):
-    """nail_positions.json 한 사진(e) + 주된 손(h0) -> {손가락 번호: {"tip", "base", "w"[, "box"]}} (보이는 손톱만)"""
+def _geo_by_finger(e, h0, hidden=(), on_bad=None):
+    """nail_positions.json 한 사진(e) + hand_fingers.json 의 첫 손(h0) -> {1~5: {"tip", "base", "w"[, "box"]}}."""
     hfs = {f.get("finger"): f for f in (h0.get("fingers") or []) if isinstance(f, dict)}
     geo = {}
     for n, key in enumerate(FINGER_KEYS, 1):
@@ -146,83 +167,86 @@ def _geo_by_finger(e, h0, label, hidden=()):
         ge = _geo_entry(f, hfs.get(key))
         if ge:
             geo[n] = ge
-        elif f:
-            print(f"  ! {label} {key} 값이 이상해서 쓰지 않아요")
+        elif f and on_bad:
+            on_bad(key)
     return geo
 
 
-def _find_key(d, name):
-    if name in d:
-        return d[name]
-    return next((v for k, v in d.items() if os.path.splitext(k)[0] == os.path.splitext(name)[0]), None)
+# 참조용 손 사진 (거울 잡은 손): 사진은 data/nailshot/reference/, 손 정보 JSON 은 hand_info/reference/ (읽기만)
+#   레퍼런스 손이 왼손이면 banner.guide_left, 오른손이면 banner.guide_right 사진을 골라
+#   손톱 자리 = nail_positions.json (같은 폴더의 hand_side · thumb_visible · hand_fingers.json 은 참고용)
+#   ① 팁을 엄지~새끼 순서 · 방향대로 씌우고 (Image-2, 저렴한 품질) ② 결과 사진 빈 곳에 동그랗게 넣고
+#   ③ 장면 생성 때 '낀 모습 예시'로 함께 보내요
+GUIDE_POS_FILE = "nail_positions.json"       # nailhand 와 같은 형식 4개, 서버는 읽기만
+
+GUIDE_SIDE_FILE, GUIDE_THUMB_FILE, GUIDE_FINGERS_FILE = "hand_side.json", "thumb_visible.json", "hand_fingers.json"
 
 
-def _find_photo(folder, name):
-    p = os.path.join(folder, name)
-    if os.path.isfile(p):
-        return p
-    stem = os.path.splitext(name)[0]
-    return next((os.path.join(folder, f) for f in os.listdir(folder)
-                 if os.path.splitext(f)[0] == stem and os.path.splitext(f)[1].lower() in EXTS), None)
-
-
-def _read_guide_files(folder):
+def _read_guide_files(info_dir):
     def rd(name):
-        d = _read_json_loose(os.path.join(folder, name))
-        return {str(k): v for k, v in d.items() if not str(k).startswith("_")} if isinstance(d, dict) else {}
-    return {"side": rd(SIDE_FILE), "thumb": rd(THUMB_FILE), "pos": rd(POS_FILE), "fingers": rd(FINGERS_FILE)}
+        return _strip_meta(_read_json_loose(os.path.join(info_dir, name)))
+    return rd(GUIDE_SIDE_FILE), rd(GUIDE_THUMB_FILE), rd(GUIDE_POS_FILE), rd(GUIDE_FINGERS_FILE)
 
 
-def _guide_photo(folder, name, files):
-    """참조용 손 사진 1장 -> {"path", "geo", "side"} 또는 None"""
-    p = _find_photo(folder, name)
+def _guide_photo(name, files, photo_dir):
+    """참조용 손 사진 1장 -> {"path", "geo", "side"} 또는 None."""
+    side_in, thumb_in, pos_in, fing_in = files
+    p = _find_photo(photo_dir, name)
     if not p:
         return None
-    h0 = _first_hand(_find_key(files["fingers"], name))
-    side = _find_key(files["side"], name) or h0.get("side")
+    h0 = _first_hand(_find_key(fing_in, name))
+    side = _find_key(side_in, name) or h0.get("side")
     if side not in ("left", "right"):
         return None
     hidden = {f.get("finger") for f in (h0.get("fingers") or []) if isinstance(f, dict) and f.get("visible") is False}
-    if _find_key(files["thumb"], name) is False:
+    if _find_key(thumb_in, name) is False:
         hidden.add("thumb")
-    geo = _geo_by_finger(_find_key(files["pos"], name), h0, f"reference/{POS_FILE}: {name}", hidden)
+    geo = _geo_by_finger(_find_key(pos_in, name), h0, hidden,
+                         lambda key: print(f"  ! reference/{GUIDE_POS_FILE}: {name} {key} 값이 이상해서 쓰지 않아요"))
     return {"path": p, "geo": geo, "side": side} if geo else None
 
 
-def load_guide_hands(files=None, folder=GUIDE_DIR, info_folder=GUIDE_INFO):
-    """hand_info/reference/ 의 손 정보 파일 4개를 읽기만 해서 -> {"left"|"right": {"path", "geo": {1~5: {"tip", "base", "w"}}}}.
+def _pick_guide_photo(photos, side, want):
+    g = photos.get(want) if want else None
+    if want and not g:
+        print(f"  ! 설정의 참조용 손({side}) {want} 를 reference 에서 찾지 못해서 hand_side.json 으로 골라요")
+    return g or next((v for v in photos.values() if v["side"] == side), None)
+
+
+def load_guide_hands(files=None, info_dir=GUIDE_INFO, photo_dir=GUIDE_DIR):
+    """reference 의 hand_side · thumb_visible · nail_positions · hand_fingers.json 을 읽기만 해서
+    -> {"left"|"right": {"path", "geo": {1~5: {"tip", "base", "w"}}}}.
     손 = hand_side.json (없으면 hand_fingers.json 의 side). 엄지 = thumb_visible.json 이 false 면 빼요.
     hand_fingers.json 에서 visible: false 인 손가락도 빼요. files {"left"/"right": 파일} 로 직접 고를 수도 있어요."""
-    info = _read_guide_files(info_folder)
+    data = _read_guide_files(info_dir)
+    side_in, _, pos_in, fing_in = data
     photos = {}
-    for name in dict.fromkeys(list(info["side"]) + list(info["pos"]) + list(info["fingers"])):
-        g = _guide_photo(folder, name, info)
+    for name in dict.fromkeys(list(side_in) + list(pos_in) + list(fing_in)):
+        g = _guide_photo(name, data, photo_dir)
         if g:
             photos[os.path.basename(g["path"])] = g
     out = {}
     for side in ("left", "right"):
-        want = str((files or {}).get(side) or "")
-        g = photos.get(want) if want else None
-        if want and not g:
-            print(f"  ! 설정의 참조용 손({side}) {want} 를 reference 에서 찾지 못해서 hand_side.json 으로 골라요")
-        g = g or next((v for v in photos.values() if v["side"] == side), None)
+        g = _pick_guide_photo(photos, side, str((files or {}).get(side) or ""))
         if g:
             out[side] = {"path": g["path"], "geo": g["geo"]}
         else:
-            print(f"  ! reference/{SIDE_FILE} 에 {'왼손' if side == 'left' else '오른손'} 사진이 없어요")
+            print(f"  ! reference/{GUIDE_SIDE_FILE} 에 {'왼손' if side == 'left' else '오른손'} 사진이 없어요")
     return out
 
 
-class _RefReader:
-    """hand_info/nailhand/ 의 손 정보 파일을 장면 사진 id 에 맞춰 읽어요 (역슬래시 · 확장자 차이는 같은 사진으로)."""
+FINGER_KO = ("엄지", "검지", "중지", "약지", "새끼")
 
-    def __init__(self, folder, ids):
-        self.folder = folder
-        self.idset = set(ids)
+
+class _RefReader:
+    """레퍼런스 손 정보 JSON 을 읽으면서 키 이름을 장면 사진 id 로 맞춰요 (모르는 키는 모아 뒀다가 알려 줘요)."""
+
+    def __init__(self, info_dir, ids):
+        self.info_dir, self.idset = info_dir, set(ids)
         self.by_stem = {os.path.splitext(i)[0]: i for i in ids}
         self.unknown = set()
 
-    def norm(self, k):
+    def norm(self, k):          # 키 이름 맞추기: 역슬래시 -> /, 확장자가 빠졌거나 달라도 같은 사진으로
         k = str(k).replace("\\", "/").strip()
         hit = k if k in self.idset else self.by_stem.get(k) or self.by_stem.get(os.path.splitext(k)[0])
         if not hit:
@@ -230,7 +254,7 @@ class _RefReader:
         return hit
 
     def read(self, name):
-        raw = _read_json_loose(os.path.join(self.folder, name))
+        raw = _read_json_loose(os.path.join(self.info_dir, name))
         if not isinstance(raw, dict):
             print(f"  ! {name}: {{ \"사진\": 값 }} 모양이 아니라서 쓰지 않아요")
             return {}
@@ -238,7 +262,7 @@ class _RefReader:
 
 
 def _hand_nails(h):
-    """hand_fingers.json 한 손 -> {손가락 번호: (x, y)} (보이는 손톱만)"""
+    """hand_fingers.json 의 손 하나 -> {손가락 번호: (x, y)} (보이는 손톱만)."""
     nails = {}
     for f in h.get("fingers") or []:
         if not (f.get("visible") and f.get("finger") in FINGER_KEYS):
@@ -252,12 +276,11 @@ def _hand_nails(h):
 
 
 def _photo_hands(k, e, side_in, thumb_in, pos_in):
-    """한 사진의 손들 [{"side", "nails", "geo"}]. 주된 손: 손 = hand_side.json, 엄지 = thumb_visible.json,
-    손톱 끝 · 뿌리 방향 = nail_positions.json"""
+    """사진 1장의 손들 [{"side", "nails", "geo"}]. 손가락 = hand_fingers.json.
+    주된 손(첫 손): 손 = hand_side.json, 엄지 = thumb_visible.json, 손톱 끝 · 뿌리 방향 = nail_positions.json."""
     hands = []
     for i, h in enumerate((e.get("hands") or []) if isinstance(e, dict) else []):
-        nails, geo = _hand_nails(h), {}
-        side = h.get("side")
+        nails, geo, side = _hand_nails(h), {}, h.get("side")
         if i == 0:
             side = side_in.get(k, side)
             if thumb_in.get(k) is False:
@@ -265,37 +288,43 @@ def _photo_hands(k, e, side_in, thumb_in, pos_in):
             geo = {n: g for n, g in pos_in.get(k, {}).items() if n in nails}
             miss = [FINGER_KO[n - 1] for n in sorted(nails) if n not in geo]
             if miss:
-                print(f"  ! {k}: {POS_FILE} 에 {' '.join(miss)} 손톱 끝 · 뿌리가 없어요 (그 손가락은 위치만 알려줘요)")
+                print(f"  ! {k}: {REF_POS_FILE} 에 {' '.join(miss)} 손톱 끝 · 뿌리가 없어요 (그 손가락은 위치만 알려줘요)")
         if side in ("left", "right") and nails:
-            hands.append({"side": side, "nails": nails, "geo": geo})
+            hands.append({"side": side, "nails": nails, "geo": {n: g for n, g in geo.items() if n in nails}})
     return hands
 
 
-def _print_ref_summary(ids, fingers, sides):
+def _print_ref_summary(ids, fingers, sides, side_in, thumb_in, unknown):
+    print(f"레퍼런스 손 정보(읽기 전용): {REF_FINGERS_FILE} {len(fingers)}장 · {REF_SIDE_FILE} {len(side_in)}장 · "
+          f"{REF_THUMB_FILE} {len(thumb_in)}장 / 장면 사진 {len(ids)}장")
     for k in ids:
         hs = fingers.get(k)
         if hs:
             print(f"  {k}: " + " / ".join(f"{'왼손' if h['side'] == 'left' else '오른손'} "
                                          + " ".join(FINGER_KO[n - 1] for n in sorted(h["nails"])) for h in hs)
                   + (" · 팁 직접 붙이기 OK" if all(set(h["nails"]) <= set(h["geo"]) for h in hs[:1]) else
-                     f" · ({POS_FILE} 에 손톱 끝 · 뿌리가 없는 손가락이 있어서 팁은 이미지 모델이 그려요)"))
+                     f" · ({REF_POS_FILE} 에 손톱 끝 · 뿌리가 없는 손가락이 있어서 팁은 이미지 모델이 그려요)"))
         else:
-            print(f"  ! {k}: {FINGERS_FILE} 에 손톱 위치가 없어요 -> "
+            print(f"  ! {k}: {REF_FINGERS_FILE} 에 손톱 위치가 없어요 -> "
                   + (f"{'왼손' if sides.get(k) == 'left' else '오른손'}으로만 알려 주고 손가락은 이미지 모델이 찾아요"
                      if k in sides else "손·손가락 모두 이미지 모델이 찾아요"))
+    for k in sorted(unknown):
+        print(f"  ! 파일에 있는데 nailhand 에 없는 사진이라 무시해요: {k}")
 
 
-def load_ref_hands(folder, scenes):
-    """레퍼런스 손 정보 파일을 읽어서 합쳐요 (읽기 전용, 인식 모델 호출 없음).
+def load_ref_hands(info_dir, scenes):
+    """레퍼런스 손 정보 파일들을 읽어서 합쳐요 (읽기 전용, 인식 모델 호출 없음).
     돌려주는 값: (sides {사진 id: "left"|"right"}, fingers {사진 id: [{"side", "nails": {1~5: (x, y)}}]})
     nails 번호: 1=엄지, 2=검지, 3=중지, 4=약지, 5=새끼 - 팁 세트도 1번=엄지 ... 5번=새끼라서 같은 번호끼리 짝지어요."""
     ids = [s["id"] for s in scenes]
-    rr = _RefReader(folder, ids)
-    side_in = {k: v for k, v in rr.read(SIDE_FILE).items() if v in ("left", "right")}
-    thumb_in = {k: v for k, v in rr.read(THUMB_FILE).items() if isinstance(v, bool)}
-    pos_raw, fing_raw = rr.read(POS_FILE), rr.read(FINGERS_FILE)
-    pos_in = {k: _geo_by_finger(pos_raw.get(k), _first_hand(fing_raw.get(k)), f"{POS_FILE}: {k}")
-              for k in dict.fromkeys(list(pos_raw) + list(fing_raw))}
+    rd = _RefReader(info_dir, ids)
+    side_in = {k: v for k, v in rd.read(REF_SIDE_FILE).items() if v in ("left", "right")}
+    thumb_in = {k: v for k, v in rd.read(REF_THUMB_FILE).items() if isinstance(v, bool)}
+    pos_raw, fing_raw = rd.read(REF_POS_FILE), rd.read(REF_FINGERS_FILE)
+    pos_in = {}                                   # 사진 -> {손가락 번호: {"tip", "base", "w"[, "box"]}} (보이는 손톱만)
+    for k in dict.fromkeys(list(pos_raw) + list(fing_raw)):
+        pos_in[k] = _geo_by_finger(pos_raw.get(k), _first_hand(fing_raw.get(k)), on_bad=lambda name, k=k: print(
+            f"  ! {REF_POS_FILE}: {k} {name} 값이 이상해서 쓰지 않아요"))
     fingers = {}
     for k, e in fing_raw.items():
         hands = _photo_hands(k, e, side_in, thumb_in, pos_in)
@@ -304,11 +333,7 @@ def load_ref_hands(folder, scenes):
     sides = dict(side_in)
     for k, hs in fingers.items():
         sides.setdefault(k, hs[0]["side"])
-    print(f"레퍼런스 손 정보(읽기 전용): {FINGERS_FILE} {len(fingers)}장 · {SIDE_FILE} {len(side_in)}장 · "
-          f"{THUMB_FILE} {len(thumb_in)}장 / 장면 사진 {len(ids)}장")
-    _print_ref_summary(ids, fingers, sides)
-    for k in sorted(rr.unknown):
-        print(f"  ! 파일에 있는데 nailhand 에 없는 사진이라 무시해요: {k}")
+    _print_ref_summary(ids, fingers, sides, side_in, thumb_in, rd.unknown)
     return sides, fingers
 
 

@@ -1,12 +1,31 @@
 """올린 사진 읽기: 크기 · 형식 확인 후 RGB 로 (위치정보 등 EXIF 는 버려요)."""
+import base64
 import io
+import json
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, PngImagePlugin
 
 from nailshot.config import MAX_UPLOAD, UserError
 
 
-def read_design(design, ref_size):
+_SAVED_TIP = "nailshot_tip_v1"
+
+
+def saved_tip_url(tip):
+    """이미지 픽셀과 최초에 구한 팁 윤곽을 PNG에 같이 저장해요."""
+    info = PngImagePlugin.PngInfo()
+    box = tip.info.get("tip_box")
+    info.add_text(_SAVED_TIP, json.dumps([float(v) for v in box] if box is not None else None))
+    image = tip.convert("RGB")
+    mask = tip.info.get("tip_mask")
+    if mask is not None:
+        image.putalpha(Image.fromarray(mask).convert("L"))
+    buf = io.BytesIO()
+    image.save(buf, "PNG", pnginfo=info)
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def read_design(design, ref_size, *, saved_tip=False):
     """UploadFile -> (원본 바이트, ref_size 안으로 줄인 RGB 사진)"""
     raw = design.file.read(MAX_UPLOAD + 1)
     if len(raw) > MAX_UPLOAD:
@@ -16,6 +35,16 @@ def read_design(design, ref_size):
         if im.format not in ("JPEG", "PNG", "WEBP"):
             raise ValueError(im.format)
         d = ImageOps.exif_transpose(im).convert("RGB")
+        if saved_tip and im.format == "PNG" and _SAVED_TIP in im.info:
+            box = json.loads(im.info[_SAVED_TIP])
+            if (isinstance(box, list) and len(box) == 4
+                    and all(type(v) in (int, float) for v in box)
+                    and 0 <= box[0] < box[2] <= d.width and 0 <= box[1] < box[3] <= d.height):
+                d.info["tip_box"] = tuple(box)
+            if im.mode == "RGBA":
+                import numpy as np
+                d.info["tip_mask"] = np.array(im.getchannel("A"))
+            return raw, d
     except Exception:
         raise UserError(400, "이미지 파일(JPG, PNG, WebP)만 올릴 수 있어요", "INVALID_IMAGE")
     d.thumbnail((ref_size, ref_size))

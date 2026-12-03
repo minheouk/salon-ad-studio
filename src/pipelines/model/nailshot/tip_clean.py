@@ -1,20 +1,21 @@
-"""잘라 세운 팁 하나 다루기: 팁 모양 재기 · 점수 · 잘림 확인 · 팁이 가운데 오게 다시 자르기 · 똑바로 세우기."""
-import math
-
-import cv2
-import numpy as np
-from PIL import Image
+"""잘라 세운 팁의 모양 재기 · 검사 · 점수."""
+from nailshot.config import TIP_BG_COLOR
 
 TIP_SURE_RATIO = 1.15     # 팁 양 끝 폭 차이가 이 배 이상이면 "좁은 끝이 확실" (아니면 같은 세트의 확실한 팁 방향을 따라요)
+
 TIP_REFINE_MIN_ASPECT = {"short": 0.8}  # tip_refine 결과로 인정하는 최소 세로/가로 (기본 1.05)
+
 TIP_FLAT_END_OK = ("square", "coffin")  # 손톱 끝이 원래 평평한 모양 -> '끝 평평(잘림)' 감점을 하지 않아요
+
 TIP_CUT_COLOR_DIFF = 60       # 창 끝 띠의 픽셀이 배경색과 이만큼(RGB 차이 합) 넘게 다르면 '팁 색'
+
 TIP_CUT_SHARE = 0.10          # 창 끝 띠를 가로지르는 팁 색 줄이 창 폭(옆은 창 길이)의 이 비율을 넘으면 그 면에서 직선으로 잘림
 
 
 def tip_hits_window(t, tol=0.025):
     """팁이 또렷하게 남긴 창(cut_rect) 끝까지 이어진 면 목록 (= 창 밖으로 나가 직선으로 잘림).
     창 안쪽 끝 띠(가운데 부분)의 픽셀이 배경색과 다르면(팁 색이면) 그 면에서 잘린 거예요. 팁 모양 마스크는 안 써요."""
+    import numpy as np
     r, bg = t.info.get("cut_rect"), t.info.get("bg_color")
     src = t.info.get("tip_raw")
     src = src if src is not None else t
@@ -23,6 +24,9 @@ def tip_hits_window(t, tol=0.025):
     a = np.asarray(src.convert("RGB")).astype(np.int16)
     h, w = a.shape[:2]
     x0, y0, x1, y1 = (int(round(v)) for v in r)
+    # 창이 사진 밖까지 이어진 면 = 사진 가장자리가 곧 창 끝 (이 둘레는 흐리게 하지 않아서 흐린 흰색 기준은 쓰면 안 돼요:
+    #   아주 연한 핑크 · 누드 팁 색이 흐린 흰색과 비슷해서 '배경'으로 보고 잘린 걸 놓쳐요)
+    edge_side = {"위": y0 < 0, "아래": y1 > h}
     x0, y0, x1, y1 = max(0, x0), max(0, y0), min(w, x1), min(h, y1)
     if x1 - x0 < 10 or y1 - y0 < 10:
         return []
@@ -37,7 +41,8 @@ def tip_hits_window(t, tol=0.025):
     for nm, st_ in strips.items():
         if st_.size == 0:
             continue
-        dist = np.min(np.stack([np.abs(st_ - r_).sum(axis=2) for r_ in refs_]), axis=0)
+        use = refs_[:1] if edge_side.get(nm) else refs_       # 사진 가장자리 면: 둘레 배경색하고만 비교
+        dist = np.min(np.stack([np.abs(st_ - r_).sum(axis=2) for r_ in use]), axis=0)
         diff = dist > TIP_CUT_COLOR_DIFF
         # 띠를 가로지르는 팁 색 줄 수 (위 · 아래 = 세로줄, 옆 = 가로줄) 가 창 크기의 TIP_CUT_SHARE 넘으면 잘림
         lines = (diff.mean(axis=0) > 0.5).sum() if nm in ("위", "아래") else (diff.mean(axis=1) > 0.5).sum()
@@ -82,26 +87,38 @@ def tip_cut_straight(t):
 
 TIP_MASK_SMOOTH = 0.04        # 팁 모양 모서리를 둥글게 하는 정도 (팁 폭 대비, 0 = 안 함)
 
+TIP_TEMPLATE_MIN_SCORE = -0.6 # 기준 팁이 될 수 있는 최소 점수 (이보다 낮으면 모양을 믿을 수 없어요)
+
 
 def _mask_box(mk):
+    import numpy as np
     ys, xs = np.nonzero(mk)
     if len(xs) < 50:
         return None
     return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
 
 
+TIP_RERANK = True            # (다시 켬 · 측정만) 잘못 잘린 팁은 범위를 바꿔 다시 자르고, 그래도 이상하면 luna 에 다시 확인 - 배경은 지우지 않아요 | 원래: 팁 하나씩 자른 결과를 점수로 확인 -> 의심스러우면 자르는 범위 · 방법을 바꾼 후보를 더 만들어 가장 좋은 것으로
+
 TIP_RERANK_OK = -0.6          # 첫 후보 점수가 이보다 낮을 때만 후보를 더 만들어요 (0 = 흠 없음)
+
 TIP_RERANK_WARN = -2.0        # 가장 좋은 후보도 이보다 낮으면 '확인 필요'
+
 TIP_RERANK_TRIES = ((1.3, True), (1.0, False), (1.35, False))   # (자르는 범위 배율, 팁 모양 기준?) 후보
 
+TIP_VERIFY = True             # 다시 골라도 점수가 낮은 팁은 luna 에 세트 사진과 잘린 결과를 보여주고 팁 위치를 다시 받아요 (세트당 최대 1번 호출)
 
 TIP_VERIFY_BELOW = -0.6       # 이 점수보다 낮은 팁만 luna 에 다시 확인
 
+TIP_VERIFY_MAX_MOVE = 0.45    # luna 가 다시 준 팁 위치가 원래 자리에서 팁 간격의 이 배 넘게 옮겨지면 안 써요 (번호 밀림 방지)
 
-def _flat_ends(mk, y0, y1, Lm, flat_ok, pen, notes):
-    """손톱 끝 · 뿌리는 둥글어서 좁아요 - 넓으면 칼로 자른 듯 잘린 면 -> 감점 · 메모를 더해요"""
+
+def _flat_end_penalty(mk, y0, y1, Lm, flat_ok, notes):
+    """손톱 끝 · 뿌리는 둥글어서 좁아요 - 넓으면 잘린 면 -> 감점 (flat_ok: 스퀘어 · 코핀은 손톱 끝이 원래 평평해요)"""
+    import numpy as np
     row = lambda yy: float((mk[int(yy)] > 0).sum())
     wmax = max(1.0, max(row(yy) for yy in np.linspace(y0, y1, 24)))
+    pen = 0.0
     for nm, yy in (("끝", y0 + 0.04 * Lm), ("뿌리", y1 - 0.04 * Lm)):
         if nm == "끝" and flat_ok:
             continue
@@ -109,13 +126,16 @@ def _flat_ends(mk, y0, y1, Lm, flat_ok, pen, notes):
         if f > 0.9:
             pen += (f - 0.9) * 10
             notes.append(f"{nm} 평평 {f:.2f}")
-    return pen, notes
+    return pen
 
 
 def tip_check(t, luna_len=None):
+    luna_len = luna_len if luna_len is not None else t.info.get("luna_len")
     """잘라 세운 팁 사진 -> 모양 검사 {"aspect": 길이/폭, "penalty": 세트 비교 없는 감점, "notes": [...]} 또는 None.
     감점: 팁 윤곽이 사진 가장자리에 닿음(잘림) · 인식 모델이 잰 길이보다 많이 짧거나 김 · 끝이나 뿌리가 칼로 자른 듯 평평함."""
-    luna_len = luna_len if luna_len is not None else t.info.get("luna_len")
+    import math
+
+    import numpy as np
     mk = t.info.get("tip_mask")
     if mk is None:
         return None
@@ -128,21 +148,19 @@ def tip_check(t, luna_len=None):
     pen, notes = 0.0, []
     touch = sum((x0 <= 2, x1 >= w - 3, y0 <= 2, y1 >= h - 3))
     if touch:
-        pen += 1.5 * touch
-        notes.append(f"가장자리에 닿음 {touch}")
+        pen += 1.5 * touch; notes.append(f"가장자리에 닿음 {touch}")
     if luna_len:
         r = Lm / luna_len                      # 인식 모델 길이는 보통 10% 남짓 길어요
         d = max(0.0, abs(math.log(r / 0.9)) - 0.15)
         if d:
-            pen += 4 * d
-            notes.append(f"길이 비 {r:.2f}")
-    flat_ok = t.info.get("tip_shape") in TIP_FLAT_END_OK      # 스퀘어 · 코핀: 손톱 끝이 원래 평평해요
-    pen, notes = _flat_ends(mk, y0, y1, Lm, flat_ok, pen, notes)
+            pen += 4 * d; notes.append(f"길이 비 {r:.2f}")
+    pen += _flat_end_penalty(mk, y0, y1, Lm, t.info.get("tip_shape") in TIP_FLAT_END_OK, notes)
     return {"aspect": Lm / Wm, "penalty": pen, "notes": notes}
 
 
 def tip_score(chk, med_aspect=None):
     """tip_check 결과 + 세트의 보통 길이/폭 -> 점수 (0 = 흠 없음, 낮을수록 나빠요)."""
+    import math
     if not chk:
         return -3.0                            # 팁 모양을 못 땄어요
     s = -chk["penalty"]
@@ -151,17 +169,21 @@ def tip_score(chk, med_aspect=None):
     return s
 
 
+TIP_CLEAN = True          # (다시 켬 · 측정만) 팁 위치 · 크기만 재서 팁이 가운데 오게 다시 잘라요. TIP_MEASURE_ONLY 면 배경은 지우지 않아요 | 원래: 잘라 세운 팁에서 팁만 정확히 따서(천 · 판 배경 제외) 둘레를 단색으로 지워요
+
+TIP_MEASURE_ONLY = True   # True = 팁 모양은 재기만 (위치 · 크기 · 잘림 확인용). 둘레 배경을 지우거나 팁 모양으로 오리지 않고,
 
 
-
-
+                          #   잰 팁 상자 둘레로 팁이 가운데 오게 다시 자르기만 해요. 붙일 때도 팁 모양 대신 상자 안 둥근 네모로 붙여요
 TIP_MEASURE_PAD = (0.14, 0.07)   # 다시 자를 때 팁 상자 둘레 여유 (가로, 세로 - 팁 폭 · 길이 비율)
+
 TIP_CLEAR_EXTEND = 1.25   # 인식 모델이 잰 팁 길이가 딴 팁보다 이 배 넘게 길 때만 '투명한 끝이 빠졌다'고 보고 늘려요
 
 
 def _shape_field(shape, u, v):
     """팁 상자 안 정규화 좌표 (u: -1~1 가로, v: -1(위=손톱 끝)~1(아래=뿌리)) -> 모양 거리 (<=1 이면 팁 안).
     round/None = 타원, square = 둥근 사각형, coffin = 위로 좁아지는 둥근 사각형, pointed = 위로 뾰족한 물방울."""
+    import numpy as np
     if shape == "square":
         return (np.abs(u) ** 4 + np.abs(v) ** 4) ** 0.5           # 제곱해서 타원 식(u^2+v^2)과 같은 눈금
     if shape == "coffin":
@@ -173,23 +195,13 @@ def _shape_field(shape, u, v):
     return u ** 2 + v ** 2
 
 
-def _grabcut_features(a, w):
-    """밝기 · 결(국소 표준편차) · 색 3채널 (배경 천 · 판은 결이 거칠고 팁은 매끈해요)"""
-    lab = cv2.cvtColor(a, cv2.COLOR_RGB2LAB).astype(np.float32)
-    L = lab[..., 0]
-    s = max(2.0, w / 60.0)
-    mu = cv2.GaussianBlur(L, (0, 0), s)
-    sd = np.sqrt(np.maximum(cv2.GaussianBlur(L * L, (0, 0), s) - mu * mu, 0))
-    chroma = np.hypot(lab[..., 1] - 128, lab[..., 2] - 128)
-    return np.dstack([cv2.GaussianBlur(L, (0, 0), 1.0), np.clip(sd * 10, 0, 255),
-                      np.clip(chroma * 4, 0, 255)]).astype(np.uint8)
-
-
 def tip_refine(t, shape=None, tlen=None):
     """세운 팁 사진 -> 팁만 딴 (마스크 uint8 0/255, 상자 (x0, y0, x1, y1)) 또는 (None, None).
     배경(천 · 판)은 결이 거칠고 팁은 매끈해요 -> 밝기 · 결(국소 표준편차) · 색 3채널로 GrabCut.
     shape / tlen: 세트의 팁 모양 · 길이 (luna) -> GrabCut 의 '팁일 것' 영역을 그 모양으로 잡아요 (없으면 타원).
     (예전 모양 재기는 윤곽선을 쓰는데, 니트 천의 결이 모두 윤곽선으로 잡혀 천까지 팁으로 묶였어요)"""
+    import cv2
+    import numpy as np
     a = np.asarray(t.convert("RGB"))
     h, w = a.shape[:2]
     if h < 32 or w < 16:
@@ -199,7 +211,14 @@ def tip_refine(t, shape=None, tlen=None):
     x1, y1 = min(w, int(round(box[2]))), min(h, int(round(box[3])))
     if x1 - x0 < 8 or y1 - y0 < 8:
         return None, None
-    feat = _grabcut_features(a, w)
+    lab = cv2.cvtColor(a, cv2.COLOR_RGB2LAB).astype(np.float32)
+    L = lab[..., 0]
+    s = max(2.0, w / 60.0)
+    mu = cv2.GaussianBlur(L, (0, 0), s)
+    sd = np.sqrt(np.maximum(cv2.GaussianBlur(L * L, (0, 0), s) - mu * mu, 0))
+    chroma = np.hypot(lab[..., 1] - 128, lab[..., 2] - 128)
+    feat = np.dstack([cv2.GaussianBlur(L, (0, 0), 1.0), np.clip(sd * 10, 0, 255),
+                      np.clip(chroma * 4, 0, 255)]).astype(np.uint8)
     m = np.full((h, w), cv2.GC_BGD, np.uint8)
     m[y0:y1, x0:x1] = cv2.GC_PR_BGD
     cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2
@@ -224,9 +243,9 @@ def tip_refine(t, shape=None, tlen=None):
     out = np.zeros((h, w), np.uint8)
     cv2.fillPoly(out, [hull], 255)
     bx, by, bw, bh = cv2.boundingRect(hull)
-    # 볼록 껍질의 꺾인 직선 모서리를 둥글게 (스퀘어 · 코핀은 조금만)
-    sg = max(1.0, bw * (0.015 if shape in ("square", "coffin") else TIP_MASK_SMOOTH))
-    out = ((cv2.GaussianBlur(out, (0, 0), sg) >= 128) * 255).astype(np.uint8)
+    if TIP_MASK_SMOOTH:                # 볼록 껍질의 꺾인 직선 모서리를 둥글게 (스퀘어 · 코핀은 조금만)
+        sg = max(1.0, bw * (0.015 if shape in ("square", "coffin") else TIP_MASK_SMOOTH))
+        out = ((cv2.GaussianBlur(out, (0, 0), sg) >= 128) * 255).astype(np.uint8)
     area, ref = float((out > 0).sum()), float(rx * ry * 4)
     if not (0.30 * ref <= area <= 0.98 * ref) or bh < TIP_REFINE_MIN_ASPECT.get(tlen, 1.05) * bw:   # 이상하면 예전 방식 그대로
         return None, None
@@ -236,9 +255,13 @@ def tip_refine(t, shape=None, tlen=None):
 def measure_recrop(t, mk, box, shape=None):
     """측정만 모드: 배경은 그대로, 잰 팁 상자(box) 둘레 여유(TIP_MEASURE_PAD)만 남기고 잘라 팁이 가운데 오게.
     mk(팁 모양 · t 와 같은 크기)는 잘림 확인 · 점수용으로 같이 잘라 들고 가요."""
+    import numpy as np
     w, h = t.size
     bx0, by0, bx1, by1 = box
     px_, py_ = TIP_MEASURE_PAD[0] * (bx1 - bx0), TIP_MEASURE_PAD[1] * (by1 - by0)
+    half = t.info.get("decor_half")          # 튀어나온 장식 끝까지의 반폭 (있으면 옆으로 그만큼 남겨요)
+    if half:
+        px_ = max(px_, half - (bx1 - bx0) / 2)
     cx0, cy0 = int(max(0, bx0 - px_)), int(max(0, by0 - py_))
     cx1, cy1 = int(min(w, bx1 + px_ + 1)), int(min(h, by1 + py_ + 1))
     raw = t.info.get("tip_raw")
@@ -255,40 +278,47 @@ def measure_recrop(t, mk, box, shape=None):
     return out
 
 
-def _extend_clear_tip(mk, box, luna_len, old):
-    """팁 따기에서 투명한 끝이 빠졌으면(인식 모델이 잰 팁 길이가 더 길면) 그만큼 위(손톱 끝) 쪽으로 늘려요 -> (마스크, 상자)"""
-    bx0, by0, bx1, by1 = box
-    bh = by1 - by0
-    if not (luna_len and old and bh * TIP_CLEAR_EXTEND < luna_len <= (old[3] - old[1]) * 1.05):
-        return mk, box
-    dy = min(by0, luna_len - bh)
-    if dy <= 2:
-        return mk, box
-    h, w = mk.shape
-    cs, _ = cv2.findContours(mk, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-    pts = cs[0].reshape(-1, 2)
-    cap = pts[pts[:, 1] < by0 + 0.3 * bh] - np.array([0, int(round(dy))])
-    hull = cv2.convexHull(np.vstack([pts, cap]).astype(np.int32))
-    mk = np.zeros((h, w), np.uint8)
-    cv2.fillPoly(mk, [hull], 255)
-    x, y, ww, hh = cv2.boundingRect(hull)
-    return mk, (x, y, x + ww, y + hh)
-
-
 def tip_clean(t, luna_len=None, shape=None, tlen=None, recrop=True):
-    """세운 팁 사진 -> 팁 위치 · 크기만 재서 (배경은 그대로) 팁이 가운데 오게 다시 자른 사진.
-    info["tip_box"] = 팁에 꼭 맞는 상자, info["tip_mask"] = 팁 모양 (잘림 확인 · 점수용).
-    recrop=False 면 자르지 않고 정보만 붙여요. 팁을 못 따면 그대로 돌려줘요."""
+    """세운 팁 사진 -> 팁만 남기고 둘레(천 · 판 · 옆 팁)를 단색(TIP_BG_COLOR)으로 지운 사진.
+    info["tip_box"] = 팁에 꼭 맞는 상자, info["tip_mask"] = 팁 모양 (붙일 때 이 모양 그대로 써요).
+    팁 따기에서 투명한 끝이 빠졌으면(인식 모델이 잰 팁 길이가 더 길면) 그만큼 위(손톱 끝) 쪽으로 늘려요.
+    팁을 못 따면 그대로 돌려줘요."""
+    import cv2
+    import numpy as np
+    from PIL import Image
     mk, box = tip_refine(t, shape, tlen)
     if mk is None:
         return t
-    mk, (bx0, by0, bx1, by1) = _extend_clear_tip(mk, box, luna_len, t.info.get("tip_box"))
-    if recrop:
-        return measure_recrop(t, mk, (bx0, by0, bx1, by1), shape)
-    out = t.convert("RGB").copy()
-    out.info.update({k: v for k, v in t.info.items() if k not in ("tip_box", "tip_mask", "tip_raw")})
-    out.info.update(tip_box=(float(bx0), float(by0), float(bx1), float(by1)), tip_mask=mk, tip_shape=shape,
-                    tip_raw=t.convert("RGB"))
+    h, w = mk.shape
+    old = t.info.get("tip_box")
+    bx0, by0, bx1, by1 = box
+    bh = by1 - by0
+    if luna_len and old and bh * TIP_CLEAR_EXTEND < luna_len <= (old[3] - old[1]) * 1.05:
+        dy = min(by0, luna_len - bh)                       # 투명한 끝 = 위쪽(손톱 끝)으로 늘려요
+        if dy > 2:
+            cs, _ = cv2.findContours(mk, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+            pts = cs[0].reshape(-1, 2)
+            cap = pts[pts[:, 1] < by0 + 0.3 * bh] - np.array([0, int(round(dy))])
+            hull = cv2.convexHull(np.vstack([pts, cap]).astype(np.int32))
+            mk = np.zeros((h, w), np.uint8)
+            cv2.fillPoly(mk, [hull], 255)
+            x, y, ww, hh = cv2.boundingRect(hull)
+            bx0, by0, bx1, by1 = x, y, x + ww, y + hh
+    if TIP_MEASURE_ONLY:          # 배경은 그대로 두고, 잰 팁 상자 둘레로 팁이 가운데 오게 다시 자르기만
+        if recrop:
+            return measure_recrop(t, mk, (bx0, by0, bx1, by1), shape)
+        out = t.convert("RGB").copy()
+        out.info.update({k: v for k, v in t.info.items() if k not in ("tip_box", "tip_mask", "tip_raw")})
+        out.info.update(tip_box=(float(bx0), float(by0), float(bx1), float(by1)), tip_mask=mk, tip_shape=shape,
+                        tip_raw=t.convert("RGB"))
+        return out
+    keep = cv2.dilate(mk, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    keep = cv2.GaussianBlur(keep, (0, 0), max(1.0, w / 150.0))
+    out = Image.composite(t.convert("RGB"), Image.new("RGB", t.size, TIP_BG_COLOR), Image.fromarray(keep))
+    out.info["tip_box"] = (float(bx0), float(by0), float(bx1), float(by1))
+    out.info["tip_mask"] = mk
+    out.info["tip_shape"] = shape                # tip_check: 스퀘어 · 코핀은 '끝 평평' 감점 안 함
+    out.info["tip_raw"] = t.convert("RGB")       # 둘레를 지우기 전 사진 (오리기 평가: luna 가 진짜 팁 범위를 봐요)
     return out
 
 
@@ -296,6 +326,8 @@ def tip_shape_mask(t):
     """팁 사진 -> 가운데 팁 모양 마스크 (bool 배열) 또는 None.
     배경(가장자리 색)과 색이 다른 부분 + 윤곽선(투명한 부분은 윤곽 · 광택으로만 보여요)을 합쳐 속을 채우고,
     가운데를 덮는 덩어리(없으면 가운데에 가까운 큰 덩어리)를 팁으로 봐요."""
+    import cv2
+    import numpy as np
     if t is None:
         return None
     a = np.asarray(t.convert("RGB"), np.int16)
@@ -331,6 +363,8 @@ def tip_shape_mask(t):
 
 def _cut_by_circle(m, cx, cy, R, share=0.08):
     """원 안에서 딴 모양이 원 둘레에 잘렸는지 (= 팁이 원 밖으로 이어져서 모양을 믿을 수 없음)."""
+    import cv2
+    import numpy as np
     cs, _ = cv2.findContours(np.asarray(m, np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     if not cs:
         return True
@@ -344,6 +378,7 @@ def tip_pose(m):
     "ratio": 넓은 끝 폭 / 좁은 끝 폭} 또는 None.
     ① 긴 쪽 = 손톱 길이(손톱 끝 <-> 손톱 뿌리) 축 ② 4개 면(긴 축의 양 끝 + 양 옆) 가까이에서 폭을 재서
     가장 좁은 면 = 손톱 끝. (긴 축 규칙이 먼저: 가장 좁은 면이 옆면이면 양 끝 중 더 좁은 쪽)"""
+    import numpy as np
     if m is None:
         return None
     ys, xs = np.where(m)
@@ -389,6 +424,10 @@ def orient_tip(t, seg=None, max_turn=None, keep_up=False):
     max_turn: 이미 대략 세운 사진이면 긴 축을 이 각도(도)까지만 고쳐요 (더 크게 틀어지면 잘못 딴 모양으로 봐요).
     keep_up: 위 · 아래를 이미 정한 사진이면 절대 뒤집지 않아요 (기울기만 고쳐요).
     모양을 못 따거나 팁 하나의 모양이 아니면 t 를 그대로 돌려줘요."""
+    import math
+
+    import numpy as np
+    from PIL import Image
     p = tip_pose(tip_shape_mask(seg if seg is not None else t))
     if not p or p["length"] < 1.2 * p["width"]:          # 옆 팁과 붙은 덩어리 등 -> 건드리지 않아요
         return t

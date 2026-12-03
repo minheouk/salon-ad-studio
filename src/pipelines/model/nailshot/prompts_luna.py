@@ -1,5 +1,5 @@
+"""인식 모델(luna) 지시문 · JSON 스키마."""
 from nailshot.prompts_image import TIP_ORIENT_EN
-
 
 # 투명(클리어) 팁: 배경이 비쳐 보여서 놓치기 쉬워요 -> 인식 · 세트 찾기 · 그리기 모두에 같은 규칙
 CLEAR_SEE_EN = (
@@ -26,17 +26,43 @@ ANALYSIS_INSTRUCTIONS = (
     "design most clearly (may include several nails), always including the FULL length of every nail up to its "
     "very tip - never cut off long or pointy tips. summary_ko: one short Korean sentence for the customer "
     "(max 60 characters). design_en: English, 40-90 words. tips_en: [] (empty) unless told otherwise. If no fingernails or nail design are visible, set "
-    "has_nails=false, confidence low, and explain briefly in summary_ko."
+    "has_nails=false, confidence low, and explain briefly in summary_ko. "
+    "Set tip_ornaments to [] unless numbered individual tip crops are supplied. For those crops, list every "
+    "tip with clearly visible discrete attached ornaments: bows, beads, pearls, rhinestones, studs, charms and "
+    "SCULPTED 3D gel shapes - including clear, jelly or milky raised bows, hearts or flowers, even when a pattern "
+    "is painted inside or under them (a clear bow filled with leopard spots is still an attached 3D bow). "
+    "Use the crop number and briefly describe the ornament count, color, size, orientation and location relative "
+    "to the cuticle and free edge. raised = true when it stands up from the nail surface (thickness, rounded "
+    "edges, its own highlight or shadow), false only for a flat sticker or decal. Omit plain tips, purely flat "
+    "painted motifs, glitter and reflections; if unsure whether a bow or charm is raised, list it with raised = true. "
+    "One entry per ornament (a tip with two ornaments gets two entries). Measure each ornament on its own cut-out, "
+    "where the TOP is the free edge and the BOTTOM is the cuticle: start_pct / end_pct = where the ornament begins "
+    "and ends along the nail length, 0 = free edge, 100 = cuticle; side = where its center sits across the nail as "
+    "seen in the cut-out (left / center / right); angle_deg = the angle of the ornament's main axis (a bow's loops, "
+    "a heart's left-right width, a charm's face width) to the nail's width direction: 0 = straight across the nail, "
+    "90 = along the nail, positive = its right end tilts up toward the free edge, negative = down toward the "
+    "cuticle (-90 to 90); points_to = where its top, head, knot or point faces (free_edge / cuticle / left / right "
+    "/ none); orientation_en = 4-12 English words on how it lies (e.g. 'loops across the nail, tails toward the "
+    "cuticle')."
 )
-
-
 
 
 ANALYSIS_SCHEMA = {
     "type": "object", "additionalProperties": False,
     "required": ["has_nails", "confidence", "summary_ko", "design_en", "accent_nails", "finish",
-                 "nail_shape", "nail_length", "best_region", "hand_index", "hand_reason_ko", "tips_en"],
+                 "nail_shape", "nail_length", "best_region", "hand_index", "hand_reason_ko", "tips_en", "tip_ornaments"],
     "properties": {
+        "tip_ornaments": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["tip", "detail", "raised", "start_pct", "end_pct", "side", "angle_deg", "points_to",
+                         "orientation_en"],
+            "properties": {"tip": {"type": "integer"}, "detail": {"type": "string"}, "raised": {"type": "boolean"},
+                           "start_pct": {"type": "number"}, "end_pct": {"type": "number"},
+                           "side": {"type": "string", "enum": ["left", "center", "right"]},
+                           "angle_deg": {"type": "number"},
+                           "points_to": {"type": "string", "enum": ["free_edge", "cuticle", "left", "right", "none"]},
+                           "orientation_en": {"type": "string"}},
+        }},
         "tips_en": {"type": "array", "items": {"type": "string"},
                     "description": "one description per tip, left to right; empty unless the photo is one tip set"},
         "hand_index": {"type": "integer", "description": "1-based number on the hand contact sheet; 0 if none"},
@@ -54,28 +80,6 @@ ANALYSIS_SCHEMA = {
                         "properties": {k: {"type": "number"} for k in ("x0", "y0", "x1", "y1")}},
     },
 }
-
-
-LUNA_PLACE_INSTRUCTIONS = """You help place long POINTED press-on nails on a hand photo. Image 1 is the original
-photo. Image 2 is the same photo with the program's current placement drawn for each finger: a colored line starting
-at a dot (the nail's cuticle center) and going toward the fingertip, labeled T (thumb), I (index), M (middle),
-R (ring), L (little). The pointed nail will be laid along that line and extend well beyond the fingertip, so even a
-small angle error becomes a big mistake. For every listed finger look at the REAL nail and finger in image 1 and give:
-cuticle = the center of that real nail's cuticle edge, direction_point = a point on the finger's center line at the
-free edge (fingertip end) of the real nail, so the line cuticle -> direction_point follows exactly the direction the
-finger extends. Both as fractions of the image width and height (x, y). needs_fix = false if the drawn line already
-starts at the cuticle and follows the finger within a few degrees."""
-
-
-LUNA_PLACE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["fingers"],
-                     "properties": {"fingers": {"type": "array", "items": {
-                         "type": "object", "additionalProperties": False,
-                         "required": ["finger", "needs_fix", "cuticle", "direction_point"],
-                         "properties": {"finger": {"type": "string",
-                                                   "enum": ["thumb", "index", "middle", "ring", "little"]},
-                                        "needs_fix": {"type": "boolean"},
-                                        "cuticle": {"type": "array", "items": {"type": "number"}},
-                                        "direction_point": {"type": "array", "items": {"type": "number"}}}}}}}
 
 
 SCENE_CHOICE_INSTRUCTIONS = (
@@ -181,12 +185,36 @@ SET_INSPECT_INSTRUCTIONS = (
     "3) tips: every tip of the set from LEFT to RIGHT. For each: x = horizontal center, top = y of its upper end, "
     "bottom = y of its lower end (cover the whole tip including clear parts), w = its width at the widest point. "
     "All values normalized 0-1: x and w of the image width, top and bottom of the image height. Ignore neighbouring "
-    "sets, text and props that are only partly visible at the image border. "
+    "sets, text and props that are only partly visible at the image border. The set is the row of (usually 5) tips in "
+    "the CENTER of the image, often on its own shadow/backdrop; a tip of the NEXT set that shows at the left or right "
+    "edge (even fully visible, often a different design family) is NOT part of this set - never list it, and never "
+    "skip a real tip of the central row to make room for it. "
     "4) reference = 1-based number (left to right) of the ONE tip with the cleanest, most typical outline: fully "
     "visible, not overlapped, no 3D parts or charms sticking out past its edge (prefer middle or ring finger). "
     "5) ref_sample: if a second image with numbered nail OUTLINE SAMPLES is given, the number (1-based, left to right) of the ONE sample whose outline shape is closest to the tips of this set (compare only the outline: pointed/almond/oval/square/coffin, how the free edge and sides narrow; ignore color, size and which way it points); 0 if no samples are given. "
+    "6) layout (for EACH tip in tips): where every design element sits ON THAT TIP, as seen in THIS image. "
+    "List each character, 3D charm (bow, figure, rhinestone, pearl, star part ...), pattern area, color/gradient "
+    "area and plain or clear area. start_pct / end_pct = where the element starts and ends along the tip's length, "
+    "in PERCENT (0-100) of the tip length measured from the tip's TOP end in this image (0 = top end, 100 = bottom "
+    "end; a pattern covering the whole tip = 0 to 100). These percents are ONLY for layout - x, top, bottom and w "
+    "of the tip itself stay fractions 0-1 of the image. side = left / center / right / full (across the width). "
+    "what = 3-10 English words naming it (e.g. 'white bear face 3D charm', 'red leopard spots', 'clear plain area'). "
+    "kind = character / charm3d / pattern / color / plain / other. Usually 1-4 elements per tip; list the "
+    "biggest or most important first. head = for a character, animal, face or figure: which way the TOP OF ITS "
+    "HEAD points in this image (top / bottom / left / right), even if it is drawn upside down or sideways; "
+    "'none' for everything else. "
     "note_ko: very short Korean reason for the free-edge decision (max 30 characters)."
 )
+
+
+LAYOUT_ITEM_SCHEMA = {"type": "object", "additionalProperties": False,
+                      "required": ["what", "kind", "start_pct", "end_pct", "side", "head"],
+                      "properties": {"what": {"type": "string"},
+                                     "kind": {"type": "string", "enum": ["character", "charm3d", "pattern", "color",
+                                                                         "plain", "other"]},
+                                     "start_pct": {"type": "number"}, "end_pct": {"type": "number"},
+                                     "side": {"type": "string", "enum": ["left", "center", "right", "full"]},
+                                     "head": {"type": "string", "enum": ["top", "bottom", "left", "right", "none"]}}}
 
 
 SET_INSPECT_SCHEMA = {
@@ -197,9 +225,10 @@ SET_INSPECT_SCHEMA = {
         "shape": {"type": "string", "enum": ["pointed", "square", "coffin", "round"]},
         "length": {"type": "string", "enum": ["short", "medium", "long"]},
         "tips": {"type": "array", "items": {
-            "type": "object", "additionalProperties": False, "required": ["x", "top", "bottom", "w"],
+            "type": "object", "additionalProperties": False, "required": ["x", "top", "bottom", "w", "layout"],
             "properties": {"x": {"type": "number"}, "top": {"type": "number"}, "bottom": {"type": "number"},
-                           "w": {"type": "number"}}}},
+                           "w": {"type": "number"},
+                           "layout": {"type": "array", "items": LAYOUT_ITEM_SCHEMA}}}},
         "reference": {"type": "integer"},
         "ref_sample": {"type": "integer"},
         "note_ko": {"type": "string"}},
@@ -300,8 +329,28 @@ For EVERY tip number you are asked about:
 Look carefully at image 1 itself to find the tip; never guess from the crop alone."""
 
 
+TIP_MEASURE_INSTRUCTIONS = (
+    "Each image is ONE press-on nail tip cut out of a set photo (neighbouring tips may show faded at the sides - ignore "
+    "them, measure only the main tip in the middle). For every image give: free_edge = [x, y] the middle of the tip's "
+    "FREE EDGE (the outer end that sits past the fingertip: the pointed/narrower/flat-cut end, where clear parts usually "
+    "are; for a round or oval tip, the end the design reads upright toward), base = [x, y] the middle of its CUTICLE "
+    "end (the smooth C-curve at the other end), width = the tip's width at its widest point across the free-edge-to-base "
+    "axis. Cover the whole tip including clear parts and charms that sit ON the tip (not charms sticking far out past "
+    "its edge). Coordinates normalized 0-1 of that image (x right, y down); width as a fraction of the image width. "
+    "visible = false only if the image shows no complete tip at all."
+)
 
 
+TIP_MEASURE_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["tips"],
+    "properties": {"tips": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False,
+        "required": ["number", "free_edge", "base", "width", "visible"],
+        "properties": {"number": {"type": "integer"},
+                       "free_edge": {"type": "array", "items": {"type": "number"}},
+                       "base": {"type": "array", "items": {"type": "number"}},
+                       "width": {"type": "number"}, "visible": {"type": "boolean"}}}}},
+}
 
 
 TIP_VERIFY_SCHEMA = {
@@ -315,6 +364,73 @@ TIP_VERIFY_SCHEMA = {
             "free_edge": {"type": "array", "items": {"type": "number"}},
             "base": {"type": "array", "items": {"type": "number"}},
             "problem_ko": {"type": "string"}}}}}}
+
+
+# ---------------------------------------------------------------------------------------------- 자동 평가 (luna 심사)
+# 정답 = luna 의 판단 (사람 정답 아님). 실행마다 실험 보고서에 F1 · IoU · 정확도를 적어요.
+#   ① 세트 · 팁 찾기: 찾은 팁마다 번호 점을 찍은 원본 사진 -> 진짜 팁 위의 점 / 엉뚱한 점 / 점 없는 팁 -> 정밀도 · 재현율 · F1
+#   ② 팁 오리기: 오리기 전 사진에서 luna 가 그린 팁 상자 vs 프로그램이 딴 팁 상자 -> 상자 IoU · Dice
+#   ③ 손가락 배정: 결과 사진의 손가락마다 몇 번 팁 디자인이 보이는지 -> 전체 정확도(맞은 손가락 / 판정한 손가락)
+EVAL_JUDGE = True
+
+EVAL_DETECT_INSTRUCTIONS = """You grade an automatic press-on nail tip detector. Image 1 is a photo of press-on nail
+tips (one or more sets). The detector put a small numbered red marker on every tip it found.
+- real_tip_count: count every real press-on nail tip in the photo (ignore printed text, stickers, hands, tips that
+  are mostly cut off by the photo border).
+- wrong_markers: numbers of markers that are NOT on a real tip, or that are a second marker on a tip that already
+  has another marker.
+- missed_tips: how many real tips have no marker at all.
+- notes_ko: one short Korean sentence about the main mistakes ("" if none).
+Look carefully; count tip by tip."""
+
+
+EVAL_DETECT_SCHEMA = {"type": "object", "additionalProperties": False,
+                      "required": ["real_tip_count", "wrong_markers", "missed_tips", "notes_ko"],
+                      "properties": {"real_tip_count": {"type": "integer"},
+                                     "wrong_markers": {"type": "array", "items": {"type": "integer"}},
+                                     "missed_tips": {"type": "integer"}, "notes_ko": {"type": "string"}}}
+
+
+EVAL_CROP_INSTRUCTIONS = """You grade automatic crops of press-on nail tips. Each image is one crop meant to show ONE
+tip (the tip should be in the middle; the surroundings are faded). For each image give the tight box around that ONE
+whole tip, including clear/transparent parts and 3D charms, but not neighbouring tips or background: box = [x0, y0,
+x1, y1] as fractions of that image's width and height (0..1). cut_off = true if the tip continues past the image
+border. other_tip_inside = true if part of another tip is visible inside the crop."""
+
+
+EVAL_CROP_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["tips"],
+                    "properties": {"tips": {"type": "array", "items": {
+                        "type": "object", "additionalProperties": False,
+                        "required": ["number", "box", "cut_off", "other_tip_inside"],
+                        "properties": {"number": {"type": "integer"},
+                                       "box": {"type": "array", "items": {"type": "number"}},
+                                       "cut_off": {"type": "boolean"}, "other_tip_inside": {"type": "boolean"}}}}}}
+
+
+EVAL_FINGER_INSTRUCTIONS = """You grade an AI nail-art photo. Image 1 is the result: a hand wearing press-on nail
+designs. The next images are the tip designs numbered 1, 2, 3 ... For each finger of the hand in image 1 (thumb,
+index, middle, ring, little - identify fingers by anatomy), say which tip number's design its nail shows. Use 0 if
+that finger's nail is not visible, or its design matches none of the tips. If several hands are shown, judge the main
+(largest) one. Judge the design itself (colors, pattern, motifs), not small rendering differences.
+tip_numbers: EVERY tip number whose design the nail matches - when several tips share the same design (e.g. two plain
+red tips), list all of them; [0] if none. tip_number: the single best match (0 if none)."""
+
+
+EVAL_FINGER_LABELED_EN = (
+    " The nails of image 1 are outlined and labeled by finger (T thumb, I index, M middle, R ring, L little) - these "
+    "labels come from measured data: use them for which nail is which finger, do NOT re-identify the fingers by "
+    "anatomy. Judge only the labeled nails; a finger without a label is not in the photo (tip_numbers [0]). The "
+    "outline marks where the nail starts - the new nail may be longer than the outline.")
+
+
+EVAL_FINGER_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["fingers"],
+                      "properties": {"fingers": {"type": "array", "items": {
+                          "type": "object", "additionalProperties": False,
+                          "required": ["finger", "tip_number", "tip_numbers"],
+                          "properties": {"finger": {"type": "string",
+                                                    "enum": ["thumb", "index", "middle", "ring", "little"]},
+                                         "tip_number": {"type": "integer"},
+                                         "tip_numbers": {"type": "array", "items": {"type": "integer"}}}}}}}
 
 
 SPLIT_MORE_TEXT = ("Some tip sets of this image were already found and are covered with flat white bands - ignore the "

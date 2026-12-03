@@ -126,6 +126,12 @@ def assign_set_prices(sets, prices, rules=None, repeat_price_for_all=False):
 # ---------------------------------------------------------------------------------------------- 가격표 그리기
 def _brand_font(size):
     for f in ("C:/Windows/Fonts/batang.ttc", "C:/Windows/Fonts/batang.ttf", "C:/Windows/Fonts/Gungsuh.ttc",
+              "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
+              "/usr/share/fonts/truetype/noto/NotoSerifCJK-Regular.ttc",
+              "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+              "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+              "/usr/share/fonts/truetype/nanum/NanumMyeongjo.ttf",
+              "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
               "C:/Windows/Fonts/Georgia.ttf", "C:/Windows/Fonts/georgia.ttf", "C:/Windows/Fonts/Times.ttf",
               "C:/Windows/Fonts/malgun.ttf", "DejaVuSerif.ttf"):
         try:
