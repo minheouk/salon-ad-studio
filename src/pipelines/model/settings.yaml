@@ -48,13 +48,6 @@ request:
   # --- 질감 ---
   look_block: true        # 손톱이 붙인 스티커처럼 안 보이게 빛 방향 · 큐티클 그림자 · 곡면 하이라이트를 프롬프트에 지시 (끄면 false)
 
-server:
-  port: 8000          # 웹 주소 http://localhost:8000 (이 PC 에서만 열려요. 다른 기기는 SSH 포트 포워딩으로)
-                      #   팀 VM 에서는 8000 은 시연용이에요. 여기를 고치지 말고 --port 800N (내 포트)으로 실행하세요
-  hide_cost: false    # true 면 웹 화면에서 비용 숨김 (서버 창/logs/nailshot_usage_log.csv 기록은 그대로)
-  result_format: jpeg # 웹 화면으로 보내는 결과 형식 jpeg(빠름, 고품질 95) | png(무손실, 파일 큼)
-  api_docs: true      # true 면 http://localhost:8000/docs 에서 API 명세(입력/출력 형식)를 보고 바로 시험해 볼 수 있어요
-
 design_analysis:
   # 1단계: 사용자가 올린 아무 사진(인스타 캡처, 손 사진 등)에서 네일 디자인을 먼저 인식해요.
   #   -> 디자인 설명(색/무늬/장식/마감)을 만들고, 손톱이 잘 보이는 부분만 잘라 2단계(이미지 생성)에 넘겨요.

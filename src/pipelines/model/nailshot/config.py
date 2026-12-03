@@ -3,7 +3,7 @@ import os
 import sys
 from datetime import datetime
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # src/pipelines/model (nail_server.py 가 있는 곳)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # src/pipelines/model
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(ROOT)))   # 레포 맨 위 (.env · data/ · outputs/ · logs/)
 
@@ -20,10 +20,6 @@ NAIL_REF_DIR = os.path.join(DATA_DIR, "nailshot", "nail_ref")  # 팁 모양 표�
 NAILHAND_INFO = os.path.join(ROOT, "hand_info", "nailhand")
 
 GUIDE_INFO = os.path.join(ROOT, "hand_info", "reference")
-
-WEB = os.path.join(ROOT, "web")
-
-NO_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate"}   # 브라우저가 예전 화면을 쓰지 않게
 
 PRICES_FILE = os.path.join(ROOT, "prices.json")
 
@@ -52,7 +48,6 @@ DEFAULTS = {
     "quality": {"fast": "low", "normal": "medium", "high": "high"},
     "request": {"design_max_size": 1024, "concurrency": 2, "timeout_sec": 240,
                 "partial_images": 2, "canvas_long_side": 1024, "api_output_format": "webp", "look_block": True},
-    "server": {"port": 8000, "hide_cost": False, "result_format": "jpeg", "api_docs": True},
     "debug": {"save_images": True},
     "design_analysis": {"enabled": True, "model": "gpt-5.4-mini", "reasoning_effort": "low",
                         "crop_reference": True, "reject_if_no_nails": True},
