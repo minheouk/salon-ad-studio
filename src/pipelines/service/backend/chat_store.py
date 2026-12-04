@@ -142,6 +142,10 @@ class ChatStore:
                     IS DISTINCT FROM (incoming.photo, incoming.name, incoming.mime)
             """, (*values, chat_id))
 
+    # 이름 변경은 초안 데이터만 갱신하고 채팅의 보관 시각을 유지합니다.
+    def rename(self, chat_id, draft):
+        self.db.execute("UPDATE onecut_web.chats SET draft=%s WHERE id=%s", (json.dumps(draft), chat_id))
+
     # 새 생성 결과나 수정 결과를 기록하고 보관 기간을 갱신합니다.
     def result(self, chat_id, fields, result, edits):
         self.db.execute(

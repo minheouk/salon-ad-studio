@@ -400,6 +400,10 @@ class WebHandler(SimpleHTTPRequestHandler):
                 raise ValueError
         except (KeyError, ValueError) as error:
             raise ApiError("INVALID_INPUT", "채팅 초안을 확인해 주세요.") from error
+        draft.pop("title", None)
+        previous = json.loads(current["draft"]) if current else {}
+        if "title" in previous:
+            draft["title"] = previous["title"]
         self.save_submitted_fields(draft, current)
         photo = parts.get("photo")
         if photo:
@@ -419,18 +423,16 @@ class WebHandler(SimpleHTTPRequestHandler):
                 "apiResults": result, "hasResults": bool(result), "editCount": row["edits"],
                 "photoName": row["photo_name"], "photoType": row["photo_type"]}
 
-    # 채팅 목록에는 최근에 저장한 매장 이름이 표시됩니다.
-    def summary_fields(self, row):
+    # 채팅 목록에는 별도 제목과 매장 정보를 함께 제공합니다.
+    def chat_summary(self, row):
         draft = json.loads(row["draft"])
-        return draft.get("submittedFields") or draft.get("fields", {})
+        return {"id": row["id"], "title": draft.get("title", ""),
+                "fields": draft.get("submittedFields") or draft.get("fields", {}),
+                **chat_timestamps(row["updated"])}
 
     # 저장된 초안을 목록용으로 요약합니다.
     def chat_summaries(self, include_policy=False):
-        chats = [
-            {"id": row["id"], "fields": self.summary_fields(row),
-             **chat_timestamps(row["updated"])}
-            for row in self.store.list(self.browser_owner())
-        ]
+        chats = [self.chat_summary(row) for row in self.store.list(self.browser_owner())]
         if include_policy:
             return {"chats": chats, "chatLimit": CHAT_LIMIT, "retentionSeconds": RETENTION_SECONDS}
         return chats
@@ -771,6 +773,22 @@ class WebHandler(SimpleHTTPRequestHandler):
     # 채팅 초안 저장 요청을 처리합니다.
     def do_PUT(self):
         self.run_api(lambda: self.save_draft(self.path_chat_id()), write=True)
+
+    # 소유한 채팅의 표시 제목만 변경합니다.
+    def rename_chat(self, chat_id):
+        row = self.session(chat_id, lock=True)
+        title = self.read_json().get("title")
+        title = title.strip() if isinstance(title, str) else ""
+        if not 1 <= len(title) <= 60:
+            raise ApiError("INVALID_INPUT", "채팅 제목은 1~60자로 입력해 주세요.", field="title")
+        draft = json.loads(row["draft"])
+        draft["title"] = title
+        self.store.rename(chat_id, draft)
+        return {"title": title}
+
+    # 채팅 제목 변경 요청을 처리합니다.
+    def do_PATCH(self):
+        self.run_api(lambda: self.rename_chat(self.path_chat_id()), write=True)
 
     # 세션 URL에서 채팅 ID를 가져옵니다.
     def path_chat_id(self):

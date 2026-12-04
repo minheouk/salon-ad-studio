@@ -29,6 +29,16 @@ export function saveChat(chat, savedPhoto) {
   return request(chatPath(id), "PUT", body);
 }
 
+// 별도 채팅 제목이 없으면 기존 매장명을 표시합니다.
+export function chatTitle(chat) {
+  return chat.title?.trim() || chat.fields.shop?.trim() || "제목 없는 광고";
+}
+
+// 매장 정보와 분리된 채팅 제목을 저장합니다.
+export function renameChat(id, title) {
+  return request(chatPath(id), "PATCH", { title });
+}
+
 export const deleteChat = deleteAdSession;
 
 // 서버가 보낸 시각을 한국어 날짜와 시간으로 표시합니다.
