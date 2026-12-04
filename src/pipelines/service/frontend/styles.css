@@ -611,13 +611,13 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
   overflow-wrap: anywhere;
 }
 
-.result-message.is-loading {
+:is(.result-message, #preview-copy-status).is-loading {
   display: flex;
   align-items: center;
   gap: 9px;
 }
 
-.result-message.is-loading::before {
+:is(.result-message, #preview-copy-status).is-loading::before {
   content: "";
   flex: 0 0 14px;
   height: 14px;
@@ -633,5 +633,5 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .result-message.is-loading::before { animation: none; }
+  :is(.result-message, #preview-copy-status).is-loading::before { animation: none; }
 }

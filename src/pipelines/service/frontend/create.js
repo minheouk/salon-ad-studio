@@ -1,7 +1,7 @@
 import "./app.js";
 import { editAdImages, generateAd, retryDelay } from "./api.js";
 import { chatTitle, listChats, loadChat, renameChat, saveChat } from "./chats.js?v=chat-title";
-import { getPublishDraft, restorePublishDraft, setApiResults } from "./publish.js?v=export-selection-count";
+import { getPublishDraft, restorePublishDraft, setApiResults } from "./publish.js?v=copy-loading";
 import { describeResultImages } from "./result-images.js";
 
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;

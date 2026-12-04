@@ -62,6 +62,7 @@ function updateCaptionStatus() {
 
 // 문구 생성과 재시도 상태에 따라 편집창과 버튼을 갱신합니다.
 function updateCopyControls() {
+  copyStatus.classList.toggle("is-loading", copyBusy);
   retryCopy.disabled = copyBusy || publishBusy || Date.now() < copyRetryUntil;
   sequence.inert = publishBusy;
   document.querySelector("#back-to-export").disabled = publishBusy;
