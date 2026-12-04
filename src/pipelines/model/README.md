@@ -380,6 +380,7 @@ src/pipelines/model/hand_info/
 |---|---|
 | `nail_server.py` | 서버 실행 (설정 읽고 웹 서버 켜기) |
 | `nailshot/app.py` · `banner.py` · `uploads.py` · `launch.py` | 웹 서버(FastAPI)와 배너 요청 흐름 · 올린 사진 읽기 · 빈 포트 찾기와 브라우저 열기 |
+| `nailshot/progress.py` | 전체 진행률 (세트 나누기 0→10% · 팁 나누기 10→20% · 결과 만들기 20→99% · 끝 100%). `BannerJob` 이 `progress` 이벤트(`api_schema.BannerProgressEvent`)로 내보내고, 생성 중에는 지난 시간으로도 올려요 |
 | `nailshot/price_sheet.py` | 가격표 그리기 (세트 오른쪽에 만원 단위 라벨) |
 | `nailshot/openai_model.py` · `luna.py` · `scene_gen.py` · `guide_gen.py` · `auto_check.py` | OpenAI 호출: 인식(luna) · 장면 생성 · 동그란 사진 생성(Image-2) · 자동 검수 |
 | `nailshot/sheet.py` · `tip_crop.py` · `tip_clean.py` · `tip_shape.py` · `nail_ref.py` | 팁 세트 찾기 · 회전 보정 · 팁 하나씩 자르기 · 모양 다듬기 · 손톱 모양 표본 |

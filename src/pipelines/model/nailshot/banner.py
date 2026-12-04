@@ -19,6 +19,7 @@ from PIL import Image, ImageOps
 from nailshot.config import FINGER_LABELS_KO, TIP_DIR_KO, UserError
 from nailshot.images import clean_set_photo
 from nailshot.price_sheet import assign_set_prices, price_sheet
+from nailshot.progress import Progress
 from nailshot.prompt_text import character_dir_hints, tip_zone_hints
 from nailshot.report import RunReport, run_bind, run_unbind
 from nailshot.scenes import list_scenes, scene_path
@@ -49,6 +50,7 @@ def data_url(img, quality=90, half=False):
 
 
 SET_PREVIEW_QUALITY = 92
+PROGRESS_TICK_SECONDS = 2      # 생성 중 진행률을 다시 계산하는 간격
 
 
 def open_upload(raw, size):
@@ -114,12 +116,16 @@ class BannerJob:
         if not self.hands_all:
             raise UserError(400, "nailhand 폴더에 장면 사진이 없어요", "HAND_NOT_FOUND")
         self.hand_by_id = {h["id"]: h for h in self.hands_all}
+        self.progress = Progress(self.put_progress, model.a.settings["request"]["concurrency"])
 
     # ------------------------------------------------------------------ 공통
     def put(self, kind, obj):
         if self.cancel_event.is_set():
             return
         self.q.put((kind, obj.model_dump()))
+
+    def put_progress(self, percent, stage, text, done, total):
+        self.put("progress", S.BannerProgressEvent(percent=percent, stage=stage, text=text, done=done, total=total))
 
     def check_cancelled(self):
         if self.cancel_event.is_set():
@@ -163,6 +169,7 @@ class BannerJob:
             print(f"배너 {i + 1}번 오류:", repr(e))
             self.fail(i, 500, "INTERNAL_ERROR", f"만드는 중 오류가 났어요: {type(e).__name__}")
         finally:
+            self.progress.item_done(i)
             run_unbind()
 
     def fail(self, i, status, code, msg):
@@ -172,6 +179,7 @@ class BannerJob:
 
     def stage(self, i, step, text):
         self.put("item_stage", S.BannerStageEvent(item=i, step=step, text=text))
+        self.progress.item_step(i, step)
 
     def safe_tips(self, d, tipset):
         if not isinstance(tipset, dict):
@@ -447,6 +455,7 @@ class BannerJob:
     def orient_sets(self, out, info):
         """세트마다 luna 가 세트 전체를 보고 손톱 끝 위/아래 · 모양 · 크기 확인 -> 아래면 상하 뒤집기 (out 을 바로 고쳐요)"""
         self.put("sets_stage", S.BannerStageEvent(item=0, step="analyzing", text="세트마다 손톱 끝 방향 · 모양 확인 중..."))
+        self.progress.phase("splitting", 6, "세트마다 손톱 끝 방향 · 모양 확인 중")
         insp = getattr(self.model, "inspect_set", None)
         with ThreadPoolExecutor(max_workers=4) as ex:      # ① 세트마다 luna 확인 (아직 뒤집지 않아요)
             datas = list(ex.map(lambda w: inspect_set_safe(w[1], insp) if isinstance(w[2], dict) else None, out))
@@ -485,12 +494,14 @@ class BannerJob:
         if not sets:
             return
         self.put("sets_stage", S.BannerStageEvent(item=0, step="analyzing", text="팁 나누고 확인하는 중..."))
+        self.progress.phase("tips", 10, "팁 나누고 확인하는 중")
         with ThreadPoolExecutor(max_workers=4) as ex:
             list(ex.map(lambda iw: self._prepare_one(*iw), sets))
 
     def split_items(self):
         """세트 나누기 -> 만들 목록. 실패하면 오류 이벤트를 보내고 None"""
         self.put("sets_stage", S.BannerStageEvent(item=0, step="analyzing", text="세트 나누는 중..."))
+        self.progress.phase("splitting", 2, "사진에서 팁 세트 나누는 중")
         try:
             work_items, info, dropped = self.split_all()
         except UserError as e:
@@ -513,6 +524,7 @@ class BannerJob:
         today = cost.summary()["today"] if (self.show_cost and cost) else None
         usd = self.totals["usd"] if (self.show_cost and self.totals["priced"]) else None
         krw = usd * cost.krw if (usd is not None and cost and cost.krw) else None
+        self.progress.finish(self.totals["ok"], total)
         self.put("done", S.BannerDoneEvent(total=total, ok=self.totals["ok"], failed=self.totals["failed"],
                                            usd=usd, krw=krw, today=today))
 
@@ -532,6 +544,15 @@ class BannerJob:
             return
         n_items = len(self.req["items"])
         print(f"\n배너 요청: {len(work_items)}장" + (f" (사진 {n_items}장에서 세트 나눔)" if self.req["split"] else ""))
+        self.run_items(work_items)
+        if not self.cancel_event.is_set():
+            self.done_event(len(work_items))
+
+    def run_items(self, work_items):
+        """결과마다 동시에 만들어요. 그동안 몇 초마다 진행률을 다시 계산해요."""
+        self.progress.start_items(len(work_items))
+        stop_tick = threading.Event()
+        threading.Thread(target=self.tick_progress, args=(stop_tick,), daemon=True).start()
         threads = []
         for i, (raw, d, tip) in enumerate(work_items):
             if self.cancel_event.is_set():      # 취소되면 더 시작하지 않아요
@@ -541,8 +562,11 @@ class BannerJob:
             threads.append(t)
         for t in threads:
             t.join()
-        if not self.cancel_event.is_set():
-            self.done_event(len(work_items))
+        stop_tick.set()
+
+    def tick_progress(self, stop):
+        while not stop.wait(PROGRESS_TICK_SECONDS):
+            self.progress.tick()
 
     def run_all_report(self):
         run_bind(self.report)                 # 세트 나누기 등 '전체' 단계도 보고서에

@@ -30,6 +30,7 @@ ErrorCode = Literal[
     "RATE_LIMITED",         # 429 OpenAI 사용량/요금 한도
     "UPSTREAM_TIMEOUT",     # 504 OpenAI 연결 실패/시간 초과
     "NOT_FOUND",            # 404
+    "CANCELLED",            # 499 사용자가 중지함 (여러 장 수정에서 시작하지 않은 사진)
     "INTERNAL_ERROR",       # 500 그 밖의 서버 오류
 ]
 
@@ -112,6 +113,7 @@ class DesignInfo(BaseModel):
 # ------------------------------------------------------------------ 배너 (POST /api/banner_stream, SSE)
 #  사진 -> (세트 나누기) -> 결과마다: 디자인 인식 + 장면 사진 고르기 -> 장면 사진에 입히기 (= 완성품)
 #  결과 이벤트에는 item(0부터)이 붙어요. 결과끼리는 동시에 진행돼서 이벤트가 섞여 와요.
+#  전체 진행률은 progress 이벤트(BannerProgressEvent) 하나만 보면 돼요.
 BannerStep = Literal["analyzing", "applying"]
 
 
@@ -144,6 +146,19 @@ class BannerStageEvent(BaseModel):
     item: int
     step: BannerStep
     text: str
+
+
+ProgressStage = Literal["splitting", "tips", "analyzing", "applying", "done"]
+
+
+class BannerProgressEvent(BaseModel):
+    """전체 진행률. 단계가 바뀌거나 숫자가 오를 때마다 와요 (생성 중에는 몇 초마다). 진행률은 줄어들지 않아요."""
+    percent: int = Field(..., ge=0, le=100, description="전체 진행률 0~100")
+    stage: ProgressStage = Field(..., description="splitting 세트 나누기 · tips 팁 나누기 · analyzing 디자인 인식 · "
+                                                  "applying 장면 사진에 입히기 · done 끝")
+    text: str = Field(..., description="화면에 그대로 띄울 한국어 문구", examples=["3/12장 완료 · 장면 사진에 네일 입히는 중"])
+    done: int = Field(..., description="끝난 결과 수 (실패 포함). 세트 나누기 전에는 0")
+    total: int = Field(..., description="만들 결과 수. 세트 나누기 전에는 0")
 
 
 class BannerDesignEvent(BaseModel):
