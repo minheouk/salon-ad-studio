@@ -22,10 +22,12 @@ from nailshot.prompt_text import (
     ornament_original_text,
     rough_soft,
     thumb_soft,
+    tip_ornaments,
     tip_shape_text,
 )
 from nailshot.prompts_image import (
     GUIDE_NATURAL_EN,
+    GUIDE_ORNAMENT_SOLID_EN,
     GUIDE_STRICT_EN,
     NAIL_ART_KEEP_EN,
     OUTLINE_FOLLOW_EN,
@@ -99,7 +101,18 @@ class GuideMixin:
             prompt += ornament_original_text(boost, ratio, orig_ref)
         prompt += {2: GUIDE_NATURAL_EN, 1: SCENE_NATURAL_MID_EN}.get(g_tier, "")
         prompt += ornament_text(analysis, fingers, tip_names, orig_ref=orig_ref)
+        prompt += self._solid_ornament_text(analysis, fingers)
         return prompt + character_dir_text(analysis, fingers) + zone_text(analysis, fingers), gdirs, orig
+
+    @staticmethod
+    def _solid_ornament_text(analysis, fingers):
+        """입체 장식이 있는 손가락 -> 장식을 불투명하게 그리라는 문장 (없으면 '')"""
+        hit = sorted(k for k, items in tip_ornaments(analysis, fingers).items() if any(r for _, r, _ in items))
+        if not hit:
+            return ""
+        names = [FINGERS[k - 1] for k in hit]
+        who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+        return GUIDE_ORNAMENT_SOLID_EN.format(fingers=f"The {who} nail" + ("s" if len(names) > 1 else ""))
 
     @staticmethod
     def _guide_tip_files(fingers, tips, gdirs):

@@ -51,7 +51,9 @@ def is_pointed(analysis):
     return POINTED_HELP and (analysis or {}).get("nail_shape") in POINTED_SHAPES
 
 
-THUMB_PASTE_ALPHA = 0.45     # 모델에 보내는 대략 얹은 사진에서 엄지 팁의 진하기 (1 = 다른 손가락처럼 그대로, 낮을수록 '힌트'만)
+ORNAMENT_PASTE_ALPHA_MIN = 0.9   # 동그란 사진: 장식(리본 · 참 · 비즈) 손가락 팁을 얹는 최소 진하기 (흐리면 장식이 반투명 유령이 돼요)
+ORIGINAL_MIN_LONG = 1024     # Image-2 에 보내는 원본 세트 사진의 긴 쪽이 이보다 작으면 이 크기로 키워요
+THUMB_PASTE_ALPHA = 0.45    # 모델에 보내는 대략 얹은 사진에서 엄지 팁의 진하기 (1 = 다른 손가락처럼 그대로, 낮을수록 '힌트'만)
 
 
 def thumb_soft(fingers):
@@ -203,7 +205,10 @@ def rough_soft(fingers, ratio=None, boost=None):
     if not SET_ORIGINAL_REF or (r <= 0 and not boost):
         return thumb_soft(fingers)
     alpha = lambda x: max(0.3, min(1.0, 1.0 - 0.7 * x))
-    sf = {k: alpha(max(r, boost.get(k, 0.0))) for k in (fingers or [])}
+    # 장식 손가락은 흐리게 얹지 않아요: 흰 리본 · 참을 반투명(0.5)으로 맨 손톱 위에 얹으면 '투명한 젤리 리본'이 되고,
+    #   guide_natural_level 이 낮으면(정확히 복사) Image-2 가 그 유령 장식을 그대로 베껴요 (43.png 검지 리본).
+    #   장식 손가락의 '원본을 더 보라'는 boost 는 프롬프트(ornament_original_text)로만 전해요.
+    sf = {k: (max(alpha(r), ORNAMENT_PASTE_ALPHA_MIN) if k in boost else alpha(r)) for k in (fingers or [])}
     for k, v in (thumb_soft(fingers) or {}).items():
         sf[k] = min(sf.get(k, 1.0), v)
     return sf or None
@@ -216,6 +221,9 @@ def original_set_image(design, ratio=1.0):
     from PIL import Image
     d = design.convert("RGB").copy()
     d.thumbnail((1536, 1536), Image.LANCZOS)
+    if max(d.size) < ORIGINAL_MIN_LONG:    # 아주 작은 원본(예: 523x91 -> 팁 하나 45px)은 키워 보내요 - 장식이 몇 픽셀로 뭉개지지 않게
+        f = ORIGINAL_MIN_LONG / max(d.size)
+        d = d.resize((round(d.width * f), round(d.height * f)), Image.LANCZOS)
     return ("original_tip_set.png", png_bytes(d), "image/png")
 
 
@@ -540,7 +548,9 @@ def character_dir_text(analysis, fingers):
 
 def _layout_final(items, up):
     """luna 가 본 팁 디자인 배치(사진 위쪽 끝부터 %) -> 최종 팁 방향 기준 (손톱 끝 = 0%, 뿌리 = 100%).
-    사진이 상하 뒤집히면(up=False) 위아래 % 도 뒤집어요. 좌우는 그대로."""
+    사진이 상하 뒤집히면(up=False) 위아래 % 도 뒤집어요. 팁 사진은 마지막에 좌우도 되돌려서(= 팁마다 180도 돌리기,
+    tip_crop.unmirror_tips) 디자인이 거울상이 되지 않게 하므로 왼쪽 / 오른쪽도 바꿔요."""
+    lr = {"left": "right", "right": "left"}
     out = []
     for it in items or []:
         try:
@@ -553,6 +563,9 @@ def _layout_final(items, up):
         hd = it.get("head") or "none"
         if not up and hd in ("top", "bottom"):                     # 상하 거울 뒤집기 -> 머리 위아래도 뒤집혀요
             hd = "bottom" if hd == "top" else "top"
+        side = it.get("side") or "center"
+        if not up:                                                  # 팁마다 180도 = 좌우도 바뀌어요
+            hd, side = lr.get(hd, hd), lr.get(side, side)
         out.append({"what": str(it.get("what") or "").strip()[:80], "kind": it.get("kind") or "other",
-                    "fe": a, "fe_end": b, "side": it.get("side") or "center", "head": hd})
+                    "fe": a, "fe_end": b, "side": side, "head": hd})
     return out
