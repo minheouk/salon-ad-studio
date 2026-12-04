@@ -1,6 +1,6 @@
 import { request } from "./api.js?v=instagram-error-code";
 import "./app.js";
-import { dateLabel, deleteChat, listChats } from "./chats.js";
+import { chatTitle as title, dateLabel, deleteChat, listChats } from "./chats.js?v=chat-title";
 
 const list = document.querySelector("#chat-list");
 const count = document.querySelector("#chat-count");
@@ -29,11 +29,6 @@ let sampleChats = preview ? [
   const updatedAt = Date.parse(timestamp);
   return { id: `sample-${index}`, fields: { shop }, updatedAt, expiresAt: updatedAt + previewRetention * 1000 };
 }) : [];
-
-// 매장명으로 채팅 제목을 표시하고 빈 제목에는 기본 문구를 사용합니다.
-function title(chat) {
-  return chat.fields.shop || "제목 없는 광고";
-}
 
 // 채팅의 수정 시각, 삭제 예정 시각, 관리 버튼을 목록 행으로 만듭니다.
 function createRow(chat) {

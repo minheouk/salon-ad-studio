@@ -259,6 +259,21 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 .sidebar-history ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .sidebar-history a { display: block; padding: 8px; border-radius: 8px; overflow-wrap: anywhere; font-size: .88rem; text-decoration: none; }
 .sidebar-history a:hover, .sidebar-history a[aria-current="page"] { background: #f1ebfc; }
+.sidebar-history li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.chat-title-edit {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.chat-title-edit:hover { background: #f1ebfc; }
+.chat-title-edit svg { width: 12px; height: 12px; }
 .sidebar-history p { margin: 0; color: var(--muted); font-size: .82rem; }
 .create-main { min-width: 0; padding: clamp(16px, 4vw, 28px); }
 .ad-workspace {
@@ -303,6 +318,11 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 .sidebar-shop dd { margin: 0 0 8px; font-weight: 650; overflow-wrap: anywhere; }
 .prompt-example { margin: 0; color: var(--muted); font-size: .875rem; }
 .submitted-prompt { justify-self: end; max-width: 85%; margin: 0; padding: 10px 16px; border-radius: 16px; background: #eee5fa; white-space: pre-wrap; overflow-wrap: anywhere; }
+.submitted-request { display: grid; justify-items: end; gap: 8px; }
+.submitted-thumbnails { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; }
+.submitted-thumbnails:empty { display: none; }
+.submitted-thumbnail { display: block; width: 70px; max-width: 100%; height: auto; border-radius: 8px; }
+.submitted-thumbnails .submitted-thumbnail { aspect-ratio: 1; object-fit: cover; }
 .create-main h1 {
   margin: 0 0 20px;
   font-size: clamp(1.7rem, 5vw, 2.6rem);
@@ -448,9 +468,9 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 }
 
 /* 생성 결과의 제목과 이미지 카드, 개별 수정 지시를 배치합니다. */
-.result-panel { display: grid; gap: 22px; }
+.result-panel, #result-controls { display: grid; gap: 22px; }
 .result-timeline { display: grid; gap: 22px; min-width: 0; container-type: inline-size; }
-.result-composer, .result-panel > .create-actions { margin-inline: 5%; }
+.result-composer, #result-controls > .create-actions { margin-inline: 5%; }
 .result-grid {
   grid-template-columns: repeat(3, minmax(0, 240px));
   gap: 16px;
@@ -462,6 +482,15 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 @container (width < 376px) {
   .result-grid { grid-template-columns: minmax(0, 240px); }
 }
+.result-grid-history {
+  grid-template-columns: repeat(auto-fit, minmax(54px, 1fr));
+  width: min(100%, 304px);
+  gap: 6px;
+  padding: 8px;
+  border-radius: 12px;
+  background: #f5f1fb;
+}
+.result-grid-history figcaption { padding: 4px; font-size: .6875rem; overflow-wrap: anywhere; }
 .result-grid figure { display: flex; flex-direction: column; background: #fff; }
 .result-grid .result-image-edit { margin-top: auto; }
 .result-grid .image-placeholder { aspect-ratio: 1 / 1; }
@@ -569,3 +598,40 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 
 /* 인증과 계정 메뉴 중 숨김 상태인 항목의 표시를 차단합니다. */
 .auth-email[hidden], [data-guest][hidden], [data-account][hidden] { display: none; }
+
+.result-message {
+  justify-self: start;
+  max-width: 85%;
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #f5f1fb;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+:is(.result-message, #preview-copy-status).is-loading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+:is(.result-message, #preview-copy-status).is-loading::before {
+  content: "";
+  flex: 0 0 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 2px solid #ded0f4;
+  border-top-color: #6740ad;
+  border-radius: 50%;
+  animation: result-loading-spin .8s linear infinite;
+}
+
+@keyframes result-loading-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.result-message, #preview-copy-status).is-loading::before { animation: none; }
+}
