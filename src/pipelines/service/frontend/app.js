@@ -29,7 +29,7 @@ dialog.innerHTML = `
       <div class="auth-email" id="auth-confirm-field" hidden>
         <label for="auth-password-confirm">비밀번호 확인</label>
         <div class="auth-password-input">
-          <input id="auth-password-confirm" type="password" autocomplete="new-password" aria-describedby="auth-password-match" disabled>
+          <input id="auth-password-confirm" type="password" autocomplete="new-password" placeholder="비밀번호를 다시 한 번 입력해주세요" aria-describedby="auth-password-match" disabled>
           <button class="auth-password-toggle" type="button" aria-controls="auth-password-confirm" aria-pressed="false">
             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
               <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"/>
@@ -46,7 +46,7 @@ dialog.innerHTML = `
       <input id="auth-code" type="text" inputmode="numeric" autocomplete="one-time-code"
              pattern="[0-9]{6,10}" maxlength="10" aria-describedby="auth-code-status" disabled>
       <p id="auth-code-status" class="auth-code-status" role="status"></p>
-      <button class="button button-plain" id="auth-resend" type="button">코드 다시 받기</button>
+      <button class="button button-outline" id="auth-resend" type="button">코드 다시 받기</button>
     </div>
     <button class="button button-primary button-brand auth-action" type="submit">인증 코드 받기</button>
   </form>
@@ -111,7 +111,7 @@ function setSignupStep(step) {
   emailField.hidden = email.disabled = switchMode.hidden = settingPassword;
   passwordField.hidden = signup && !settingPassword;
   password.disabled = passwordField.hidden;
-  password.placeholder = settingPassword ? "8자 이상 입력해 주세요" : "";
+  password.placeholder = settingPassword ? "8자리 이상 입력해주세요" : "";
   confirmationField.hidden = confirmation.disabled = !settingPassword;
   passwordToggles.forEach((button) => { button.hidden = !settingPassword; });
   confirmation.required = settingPassword;
