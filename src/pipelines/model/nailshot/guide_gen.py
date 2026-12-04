@@ -21,9 +21,11 @@ from nailshot.prompt_text import (
     pointed_text,
     rough_soft,
     thumb_soft,
+    tip_ornaments,
     tip_shape_text,
 )
 from nailshot.prompts_image import (
+    GUIDE_ORNAMENT_SOLID_EN,
     GUIDE_NATURAL_EN,
     GUIDE_STRICT_EN,
     NAIL_ART_KEEP_EN,
@@ -95,6 +97,7 @@ class GuideMixin:
             prompt += original_set_text(len(fingers) + 2, ratio) + (PRETURN_ORIG_EN if gdirs else "")
         prompt += {2: GUIDE_NATURAL_EN, 1: SCENE_NATURAL_MID_EN}.get(g_tier, "")
         prompt += ornament_text(analysis, fingers, tip_names, orig_ref=f"image {len(fingers) + 2}" if orig else None)
+        prompt += self._solid_ornament_text(analysis, fingers)
         return prompt + character_dir_text(analysis, fingers) + zone_text(analysis, fingers), gdirs, orig
 
     @staticmethod
@@ -123,12 +126,23 @@ class GuideMixin:
         self._image_options(kw, False)
         return kw, img, ox, oy, q, prompt
 
-    def _worn_start(self, guide, tips, fingers, pointed, design, use_model):
+    @staticmethod
+    def _solid_ornament_text(analysis, fingers):
+        """입체 장식이 있는 손가락 -> 장식을 불투명하게 그리라는 문장 (없으면 '')"""
+        hit = sorted(k for k, items in tip_ornaments(analysis, fingers).items() if any(r for _, r, _ in items))
+        if not hit:
+            return ""
+        names = [FINGERS[k - 1] for k in hit]
+        who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+        return GUIDE_ORNAMENT_SOLID_EN.format(fingers=f"The {who} nail" + ("s" if len(names) > 1 else ""))
+
+    def _worn_start(self, guide, tips, fingers, pointed, design, use_model, analysis=None):
         """팁을 손톱 자리에 그대로 붙인 그림 (start) + 모델이 실패했을 때 쓸 그림을 만드는 함수 (hard)"""
         lr = POINTED_LEN_RANGE if pointed else None
         soft = None
         if use_model:
-            soft = rough_soft(fingers, guide_orig_ratio(self.a.settings)) if design is not None else thumb_soft(fingers)
+            soft = (rough_soft(fingers, guide_orig_ratio(self.a.settings), tip_ornaments(analysis, fingers))
+                    if design is not None else thumb_soft(fingers))
         start = guide_paste(guide, tips, fingers, len_range=lr, geo=guide["geo"], soft=soft)
         # 모델이 실패해서 붙인 그림을 그대로 쓸 때는 엄지도 진하게 다시 붙여요
         hard = lambda: guide_paste(guide, tips, fingers, len_range=lr, geo=guide["geo"]) \
@@ -149,7 +163,7 @@ class GuideMixin:
         pointed = is_pointed(analysis)
         guide = dict(guide, geo=ggeo)      # 실제로 팁을 붙인 자리 (장면으로 옮길 때 이 자리에서 잘라요)
         use_model = bool(self.a.settings["banner"].get("guide_model", True))
-        start, hard = self._worn_start(guide, tips, fingers, pointed, design, use_model)
+        start, hard = self._worn_start(guide, tips, fingers, pointed, design, use_model, analysis)
         if not use_model:
             return start, guide, 0.0
         W0, H0 = start.size

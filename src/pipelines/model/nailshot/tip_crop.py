@@ -696,6 +696,8 @@ class _Cropper:
 
 
 def _finish_set(out, c, hints, template, measure):
+    if (hints or {}).get("set_flipped"):
+        out = unmirror_tips(out)
     out = out if c.user_up else point_tips_up(out)     # 사용자 방향을 정했으면 뒤집지 않아요
     if template and NAIL_REF_USE:
         out = apply_tip_shape(out, c.refs, c.shape, (hints or {}).get("ref_pick"), measure)
@@ -778,6 +780,39 @@ def _turn180(t):
         out.info["cut_center"] = (w - t.info["cut_center"][0], h - t.info["cut_center"][1])
     out.info["point_flipped"] = True
     return out
+
+
+TIP_UNMIRROR = True           # '손톱 끝 = 아래' 세트(상하 거울 뒤집기)의 팁은 좌우도 되돌려요 = 팁마다 180도 돌리기
+                              #   상하 거울만 하면 디자인이 좌우 거울상이 돼요 (한쪽에 치우친 비즈 · 별 · 십자가 · 글자가 반대쪽으로)
+                              #   팁 순서(왼쪽부터 엄지)는 세트 사진 그대로예요
+
+
+def _mirror_lr(t):
+    """팁 사진을 좌우 거울 뒤집기 (팁 모양 · 상자 · 지우기 전 사진도 같이)."""
+    import numpy as np
+    from PIL import ImageOps
+    out = ImageOps.mirror(t)
+    out.info.update({k: v for k, v in t.info.items() if k not in ("tip_mask", "tip_box", "tip_raw")})
+    w = t.size[0]
+    if t.info.get("tip_mask") is not None:
+        out.info["tip_mask"] = np.ascontiguousarray(t.info["tip_mask"][:, ::-1])
+    for k in ("tip_box", "cut_rect"):
+        if t.info.get(k):
+            x0, y0, x1, y1 = t.info[k]
+            out.info[k] = (w - x1, y0, w - x0, y1)
+    if t.info.get("tip_raw") is not None:
+        out.info["tip_raw"] = ImageOps.mirror(t.info["tip_raw"])
+    if t.info.get("cut_center"):
+        out.info["cut_center"] = (w - t.info["cut_center"][0], t.info["cut_center"][1])
+    return out
+
+
+def unmirror_tips(tips):
+    """상하 거울 뒤집은 세트에서 자른 팁 -> 좌우도 되돌려 디자인을 원래대로 (팁마다 180도 돌린 것과 같아요)."""
+    if not TIP_UNMIRROR or not tips:
+        return tips
+    print(f"  [손톱 끝 = 아래] 팁 {len(tips)}개를 좌우도 되돌려요 (상하 거울만 하면 디자인이 거울상이 돼요)")
+    return [_mirror_lr(t) if t is not None else t for t in tips]
 
 
 def point_tips_up(tips):
