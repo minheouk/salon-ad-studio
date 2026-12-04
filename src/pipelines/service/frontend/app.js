@@ -111,7 +111,7 @@ function setSignupStep(step) {
   emailField.hidden = email.disabled = switchMode.hidden = settingPassword;
   passwordField.hidden = signup && !settingPassword;
   password.disabled = passwordField.hidden;
-  password.placeholder = settingPassword ? "8자리 이상 입력해 주세요" : "";
+  password.placeholder = settingPassword ? "8자리 이상 입력해주세요" : "";
   confirmationField.hidden = confirmation.disabled = !settingPassword;
   passwordToggles.forEach((button) => { button.hidden = !settingPassword; });
   confirmation.required = settingPassword;
