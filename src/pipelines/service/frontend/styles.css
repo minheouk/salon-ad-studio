@@ -208,8 +208,12 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 .auth-email { display: grid; gap: 9px; }
 .auth-password-input { position: relative; }
 .auth-email .auth-password-input input { width: 100%; }
+#auth-email::placeholder,
+#auth-password::placeholder,
+#auth-password-confirm::placeholder { font-size: .875rem; }
 #auth-email:focus::placeholder,
-#auth-password:focus::placeholder { opacity: 0; }
+#auth-password:focus::placeholder,
+#auth-password-confirm:focus::placeholder { opacity: 0; }
 .auth-email .auth-password-input:has(.auth-password-toggle:not([hidden])) input { padding-inline-end: 42px; }
 .auth-password-toggle {
   position: absolute;
