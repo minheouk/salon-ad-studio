@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>채팅 내역 | 원컷 네일</title>
-  <link rel="stylesheet" href="./styles.css?v=signup-form-polish">
-  <script src="./mypage.js?v=signup-form-polish" type="module"></script>
+  <link rel="stylesheet" href="./styles.css?v=selection-style">
+  <script src="./mypage.js?v=mypage-chat-actions" type="module"></script>
 </head>
 <body>
   <div class="create-layout ad-workspace history-workspace">
@@ -40,12 +40,28 @@
             <strong id="instagram-username"></strong>
             <p class="preview-note">연결된 게시 계정</p>
           </div>
-          <button class="button button-outline" id="disconnect-instagram" type="button">연결 해제</button>
+          <button class="chat-title-edit" id="disconnect-instagram" type="button" aria-label="인스타그램 연결 해제" title="연결 해제">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+              stroke-width="2.8" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
         </div>
         <p id="instagram-status" class="preview-note" role="status"></p>
       </section>
     </main>
   </div>
+
+  <dialog class="auth-dialog" id="rename-chat-dialog" aria-labelledby="rename-chat-heading">
+    <h2 id="rename-chat-heading">채팅 이름 바꾸기</h2>
+    <form id="rename-chat-form" class="create-field">
+      <label for="chat-title-input">채팅 제목</label>
+      <input id="chat-title-input" name="title" required maxlength="60">
+      <p class="field-error" role="status"></p>
+      <div class="workflow-actions">
+        <button class="button button-outline" type="button" id="cancel-chat-rename">취소</button>
+        <button class="button button-primary" type="submit">저장</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog class="auth-dialog workflow-dialog" id="chat-delete" aria-labelledby="chat-delete-title">
     <h2 id="chat-delete-title">이 채팅을 삭제하시겠어요?</h2>

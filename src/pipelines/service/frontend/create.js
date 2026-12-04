@@ -1,7 +1,7 @@
 import "./app.js?v=signup-form-polish";
 import { editAdImages, generateAd, retryDelay } from "./api.js";
 import { chatTitle, listChats, loadChat, renameChat, saveChat } from "./chats.js?v=chat-title";
-import { getPublishDraft, restorePublishDraft, setApiResults } from "./publish.js?v=copy-loading";
+import { getPublishDraft, restorePublishDraft, setApiResults } from "./publish.js?v=selection-style";
 import { describeResultImages } from "./result-images.js";
 
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
@@ -265,7 +265,7 @@ function renderImagePromptSummary(images = describeResultImages(apiResults)) {
     item.append(text, remove);
     return [item];
   });
-  document.querySelector("#image-prompt-summary").replaceChildren(...items);
+  imagePromptSummary.replaceChildren(...items);
 }
 
 // 서버가 반환한 이미지와 해당 이미지의 수정 버튼을 카드로 만듭니다.
@@ -403,6 +403,7 @@ resultTimeline.addEventListener("click", (event) => {
 
 document.querySelector("#cancel-image-edit").addEventListener("click", () => editDialog.close());
 
+const imagePromptSummary = document.querySelector("#image-prompt-summary");
 const batchStatus = document.querySelector("#batch-edit-status");
 const applyEdits = document.querySelector("#apply-edits");
 let failedEdits = [];
@@ -457,6 +458,7 @@ async function submitImageEdits(targets, common, status) {
     ({ index, prompt: image_prompt })), currentImages);
   showPendingTurn(`이미지 ${targets.length}장을 수정하고 있습니다…`, request,
     targets.map(({ index }) => currentImages[index]));
+  imagePromptSummary.hidden = true;
   showEditProgress(true);
   try {
     const images = targets.map(({ image_id, image_prompt }) => ({ image_id, image_prompt }));
@@ -502,6 +504,7 @@ async function submitImageEdits(targets, common, status) {
     }
     return false;
   } finally {
+    imagePromptSummary.hidden = false;
     pendingTurnStatus.classList.remove("is-loading");
     if (Date.now() >= editCooldownUntil) showEditProgress(false);
   }

@@ -1,11 +1,17 @@
 import { request } from "./api.js?v=instagram-error-code";
 import "./app.js?v=signup-form-polish";
-import { chatTitle as title, dateLabel, deleteChat, listChats } from "./chats.js?v=chat-title";
+import { chatTitle as title, dateLabel, deleteChat, listChats, renameChat } from "./chats.js?v=chat-title";
 
 const list = document.querySelector("#chat-list");
 const count = document.querySelector("#chat-count");
 const retention = document.querySelector("#chat-retention");
 const notice = document.querySelector("#chat-notice");
+const renameDialog = document.querySelector("#rename-chat-dialog");
+const renameForm = document.querySelector("#rename-chat-form");
+const renameInput = document.querySelector("#chat-title-input");
+const renameError = renameForm.querySelector(".field-error");
+const renameSave = renameForm.querySelector("[type=submit]");
+let renameTarget;
 const deletion = document.querySelector("#chat-delete");
 const limitDialog = document.querySelector("#chat-limit");
 const limitOptions = document.querySelector("#chat-limit-options");
@@ -33,20 +39,66 @@ let sampleChats = preview ? [
 // 채팅의 수정 시각, 삭제 예정 시각, 관리 버튼을 목록 행으로 만듭니다.
 function createRow(chat) {
   const row = document.createElement("li");
-  row.innerHTML = '<div><strong></strong><p class="chat-dates"><span></span><span></span></p></div><div class="workflow-actions"><a class="button button-outline">이어서 수정</a><button class="button button-plain chat-remove" type="button">삭제</button></div>';
+  row.innerHTML = `
+    <a class="chat-resume"><strong></strong><p class="chat-dates"><span></span><span></span></p></a>
+    <div class="workflow-actions">
+      <button class="chat-title-edit chat-rename" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+      stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m14.5 5.5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/>
+    </svg></button>
+      <button class="chat-title-edit chat-remove" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+          stroke-width="2.8" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>`;
   row.querySelector("strong").textContent = title(chat);
   const [updated, expires] = row.querySelectorAll(".chat-dates span");
   updated.textContent = `마지막 수정일 ${dateLabel(chat.updatedAt)}`;
   expires.textContent = `삭제 예정일 ${dateLabel(chat.expiresAt)}`;
   const resume = row.querySelector("a");
-  if (preview) resume.setAttribute("aria-disabled", "true");
-  else resume.href = `./create.html?chat=${encodeURIComponent(chat.id)}`;
-  row.querySelector("button").addEventListener("click", () => {
+  resume.href = `./create.html?chat=${encodeURIComponent(chat.id)}${preview ? "&preview=first-result" : ""}`;
+  const rename = row.querySelector(".chat-rename");
+  rename.setAttribute("aria-label", `${title(chat)} 제목 수정`);
+  rename.addEventListener("click", () => {
+    if (renameSave.disabled) return;
+    renameTarget = chat;
+    renameInput.value = title(chat);
+    renameError.textContent = "";
+    renameDialog.showModal();
+    renameInput.select();
+  });
+  const remove = row.querySelector(".chat-remove");
+  remove.setAttribute("aria-label", `${title(chat)} 삭제`);
+  remove.addEventListener("click", () => {
     selectedChat = chat.id;
     deletion.showModal();
   });
   return row;
 }
+
+document.querySelector("#cancel-chat-rename").addEventListener("click", () => renameDialog.close());
+
+renameForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (renameSave.disabled) return;
+  const newTitle = renameInput.value.trim();
+  if (!newTitle) {
+    renameError.textContent = "채팅 제목을 입력해 주세요.";
+    return;
+  }
+  renameSave.disabled = true;
+  renameError.textContent = "";
+  try {
+    const result = preview ? { title: newTitle } : await renameChat(renameTarget.id, newTitle);
+    renameTarget.title = result.title;
+    await renderChats();
+    renameDialog.close();
+  } catch (error) {
+    renameError.textContent = error.message;
+  } finally {
+    renameSave.disabled = false;
+  }
+});
 
 // 서버에서 채팅 목록과 보관 정책을 받아 마이페이지에 표시합니다.
 async function renderChats() {

@@ -6,7 +6,7 @@
   <meta name="description" content="네일 사진 한 장으로 이달의 아트부터 인스타그램 게시까지 준비하세요.">
   <title>원컷 네일 | 사진 1장이면 끝</title>
   <link rel="stylesheet" href="./styles.css?v=signup-form-polish">
-  <link rel="stylesheet" href="./landing.css?v=gallery-center">
+  <link rel="stylesheet" href="./landing.css?v=sticky-header">
   <script src="./app.js?v=signup-form-polish" type="module"></script>
   <script src="./landing-gallery.js?v=hover-pause" type="module"></script>
 </head>
@@ -18,7 +18,8 @@
         <span aria-hidden="true"></span>
       </button>
       <nav id="landing-account" aria-label="계정">
-        <button class="button button-plain" type="button" data-guest data-auth="로그인">로그인</button>
+        <button class="button button-outline" type="button" data-guest data-auth="로그인">로그인</button>
+        <a class="button button-primary button-brand" href="./create.html" data-auth-create>광고 만들기</a>
         <a class="button button-outline" href="./mypage.html" data-account hidden>마이페이지</a>
         <button class="button button-plain" type="button" data-account data-logout hidden>로그아웃</button>
         <p class="auth-status" data-logout-status role="status"></p>
@@ -26,38 +27,10 @@
     </header>
 
     <main id="main">
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="hero-copy">
-          <h1 id="hero-title">사진 <span class="brand-title-accent">1장</span>이면 끝</h1>
-          <p>이달의 아트부터 인스타그램 게시까지. 네일 사진 한 장으로 가격표와 게시글을 만들어 보세요.</p>
-          <a class="button button-primary button-brand" href="./create.html" data-auth-create>
-            광고 만들기 <span aria-hidden="true">↗</span>
-          </a>
-        </div>
-
-        <figure class="demo">
-          <figcaption>원컷 네일 작업 미리보기 <span>추후 영상으로 대체</span></figcaption>
-          <!-- 촬영본이 준비되면 작업 예시를 video 요소로 교체합니다. -->
-          <ol class="landing-workflow">
-            <li>
-              <h2>사진 첨부</h2>
-              <div class="nail-swatch" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-              <p>모든 디자인 39,000원</p>
-            </li>
-            <li>
-              <h2>이미지 생성</h2>
-              <div class="workflow-art">
-                <div class="demo-price"><span>이달의 아트</span><strong>39,000원</strong></div>
-                <div class="nail-swatch result-swatch" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-              </div>
-            </li>
-            <li class="workflow-publish">
-              <h2>게시 미리보기</h2>
-              <div class="nail-swatch publish-swatch" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-              <p>이달의 네일 아트를 소개합니다.<br>#이달의아트 #네일아트</p>
-            </li>
-          </ol>
-        </figure>
+      <section class="hero" aria-label="원컷 네일 소개">
+        <a class="button button-primary button-brand" href="./create.html" data-auth-create>
+          광고 만들기 <span aria-hidden="true">↗</span>
+        </a>
       </section>
 
       <section class="landing-section landing-tinted" aria-labelledby="problem-title">
@@ -141,63 +114,55 @@
           <p>사진 한 장에서 생성되는 가격표와 네일팁 이미지입니다.</p>
           <div class="landing-gallery-groups">
             <div class="landing-gallery-card" role="group" aria-label="이달의 아트 예시 1">
-              <div class="gallery-grid landing-gallery-slides" id="gallery-slides-1" tabindex="0" aria-label="예시 1 이미지 슬라이드">
+              <div class="gallery-grid landing-gallery-slides" id="gallery-slides-1" tabindex="0" aria-label="가격표와 네일팁 이미지 슬라이드">
                 <figure>
-                  <div class="image-placeholder price-preview" aria-hidden="true"><i></i></div>
+                  <img src="./assets/gallery/set-01/price-table.png" alt="네일 디자인 네 세트와 가격이 적힌 가격표">
                   <figcaption>가격표</figcaption>
                 </figure>
                 <figure>
-                  <div class="image-placeholder nail-preview" aria-hidden="true"><i></i></div>
+                  <img src="./assets/gallery/set-01/nail-tip-1.png" alt="라떼 잔을 든 손의 아이보리 마블 네일">
                   <figcaption>네일팁 이미지 1</figcaption>
                 </figure>
                 <figure>
-                  <div class="image-placeholder nail-preview alternate" aria-hidden="true"><i></i></div>
+                  <img src="./assets/gallery/set-01/nail-tip-2.png" alt="라임 잔을 든 손의 데이지 네일" loading="lazy">
                   <figcaption>네일팁 이미지 2</figcaption>
+                </figure>
+                <figure>
+                  <img src="./assets/gallery/set-01/nail-tip-3.png" alt="파란 잔을 든 손의 별빛 네일" loading="lazy">
+                  <figcaption>네일팁 이미지 3</figcaption>
+                </figure>
+                <figure>
+                  <img src="./assets/gallery/set-01/nail-tip-4.png" alt="오렌지 잔을 든 손의 코랄 그라데이션 네일" loading="lazy">
+                  <figcaption>네일팁 이미지 4</figcaption>
                 </figure>
               </div>
               <div class="landing-gallery-controls">
-                <button type="button" data-gallery-step="-1" aria-label="예시 1 이전 이미지" aria-controls="gallery-slides-1">←</button>
-                <button type="button" data-gallery-step="1" aria-label="예시 1 다음 이미지" aria-controls="gallery-slides-1">→</button>
+                <button type="button" data-gallery-step="-1" aria-label="이전 이미지" aria-controls="gallery-slides-1">←</button>
+                <button type="button" data-gallery-step="1" aria-label="다음 이미지" aria-controls="gallery-slides-1">→</button>
               </div>
             </div>
             <div class="landing-gallery-card" role="group" aria-label="이달의 아트 예시 2">
-              <div class="gallery-grid landing-gallery-slides" id="gallery-slides-2" tabindex="0" aria-label="예시 2 이미지 슬라이드">
+              <div class="gallery-grid landing-gallery-slides" id="gallery-slides-2" tabindex="0" aria-label="가격표와 네일팁 이미지 슬라이드">
                 <figure>
-                  <div class="image-placeholder price-preview" aria-hidden="true"><i></i></div>
+                  <img src="./assets/gallery/set-02/price-table.png" alt="레드, 로즈, 네이비 네일 세트의 가격표" loading="lazy">
                   <figcaption>가격표</figcaption>
                 </figure>
                 <figure>
-                  <div class="image-placeholder nail-preview" aria-hidden="true"><i></i></div>
+                  <img src="./assets/gallery/set-02/nail-tip-1.png" alt="와인잔과 레드 네일" loading="lazy">
                   <figcaption>네일팁 이미지 1</figcaption>
                 </figure>
                 <figure>
-                  <div class="image-placeholder nail-preview alternate" aria-hidden="true"><i></i></div>
+                  <img src="./assets/gallery/set-02/nail-tip-2.png" alt="와인잔과 로즈 네일" loading="lazy">
                   <figcaption>네일팁 이미지 2</figcaption>
+                </figure>
+                <figure>
+                  <img src="./assets/gallery/set-02/nail-tip-3.png" alt="파란 칵테일 잔과 네이비 네일" loading="lazy">
+                  <figcaption>네일팁 이미지 3</figcaption>
                 </figure>
               </div>
               <div class="landing-gallery-controls">
-                <button type="button" data-gallery-step="-1" aria-label="예시 2 이전 이미지" aria-controls="gallery-slides-2">←</button>
-                <button type="button" data-gallery-step="1" aria-label="예시 2 다음 이미지" aria-controls="gallery-slides-2">→</button>
-              </div>
-            </div>
-            <div class="landing-gallery-card" role="group" aria-label="이달의 아트 예시 3">
-              <div class="gallery-grid landing-gallery-slides" id="gallery-slides-3" tabindex="0" aria-label="예시 3 이미지 슬라이드">
-                <figure>
-                  <div class="image-placeholder price-preview" aria-hidden="true"><i></i></div>
-                  <figcaption>가격표</figcaption>
-                </figure>
-                <figure>
-                  <div class="image-placeholder nail-preview" aria-hidden="true"><i></i></div>
-                  <figcaption>네일팁 이미지 1</figcaption>
-                </figure>
-                <figure>
-                  <div class="image-placeholder nail-preview alternate" aria-hidden="true"><i></i></div>
-                  <figcaption>네일팁 이미지 2</figcaption>
-                </figure>
-              </div>
-              <div class="landing-gallery-controls">
-                <button type="button" data-gallery-step="-1" aria-label="예시 3 이전 이미지" aria-controls="gallery-slides-3">←</button>
-                <button type="button" data-gallery-step="1" aria-label="예시 3 다음 이미지" aria-controls="gallery-slides-3">→</button>
+                <button type="button" data-gallery-step="-1" aria-label="이전 이미지" aria-controls="gallery-slides-2">←</button>
+                <button type="button" data-gallery-step="1" aria-label="다음 이미지" aria-controls="gallery-slides-2">→</button>
               </div>
             </div>
           </div>

@@ -7,6 +7,8 @@
   --muted: #615b69;
   --line: #ded9e4;
   --accent: #6947b5;
+  --selection-background: #e8dbf9;
+  --selection-text: #432376;
   --onecut-gradient: linear-gradient(110deg, #cf5500, #cd256d 54%, #7736d5);
   --onecut-wordmark-gradient: linear-gradient(110deg, #e86d09, #d62479 54%, #8537dd);
   --onecut-canvas: #f5f1fc;
@@ -289,7 +291,12 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 .sidebar-history h2 { margin: 0 0 8px; font-size: .92rem; }
 .sidebar-history ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .sidebar-history a { display: block; padding: 8px; border-radius: 8px; overflow-wrap: anywhere; font-size: .88rem; text-decoration: none; }
-.sidebar-history a:hover, .sidebar-history a[aria-current="page"] { background: #f1ebfc; }
+.sidebar-history a:hover { background: #f1ebfc; }
+.sidebar-history a[aria-current="page"] {
+  background: var(--selection-background);
+  color: var(--selection-text);
+  font-weight: 700;
+}
 .sidebar-history li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .chat-title-edit {
   display: grid;
@@ -568,7 +575,10 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 /* 내보낼 이미지의 선택 여부와 게시 순번을 표시합니다. */
 .export-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .export-option { overflow: hidden; display: grid; gap: 6px; padding: 5px 5px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: inherit; cursor: pointer; }
-.export-option[aria-pressed="true"] { border-color: var(--accent); background: #f3edf9; }
+.export-option[aria-pressed="true"] { border-color: var(--accent); }
+.export-option-label { display: grid; gap: 4px; padding: 4px; border-radius: 5px; }
+.export-option[aria-pressed="true"] .export-option-label { background: var(--selection-background); color: var(--selection-text); }
+.export-option[aria-pressed="true"] .selection-order { color: inherit; }
 .selection-order { color: var(--muted); font-size: .8rem; }
 /* 게시 미리보기에서 이미지 순서와 이동 버튼을 배치합니다. */
 .publish-images { display: flex; gap: 8px; overflow-x: auto; padding: 0 0 4px; list-style: none; }
@@ -597,19 +607,52 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 .chat-list li p { margin-top: 4px; font-size: .85rem; color: var(--muted); }
 .chat-list .workflow-actions { margin: 0; }
 .history-content { max-width: 840px; margin-inline: auto; }
-.history-workspace .create-sidebar [aria-current="page"] { background: #eee5fa; }
+.history-workspace :is(#chat-history-menu, #instagram-account-menu) { border-color: var(--line); }
+.history-workspace .create-sidebar [aria-current="page"] { background: var(--selection-background); color: var(--selection-text); }
 .instagram-account-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 20px; padding-block: 16px; border-block: 1px solid var(--line); }
 .instagram-account-row[hidden] { display: none; }
 .history-workspace .chat-list li { align-items: center; padding-block: 16px; }
 .history-workspace .chat-list li:last-child { border-bottom: 1px solid var(--line); }
 .history-workspace .chat-list .chat-dates { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.history-workspace .chat-list [aria-disabled="true"] { opacity: .55; }
-.history-workspace .chat-list .chat-remove { color: #9e3047; }
+.chat-list .chat-resume {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.chat-list .chat-resume:hover strong { text-decoration: underline; }
+.history-workspace .chat-title-edit { width: 36px; height: 36px; }
+.history-workspace .chat-title-edit svg { width: 16px; height: 16px; }
+.history-workspace :is(.chat-remove, #disconnect-instagram) { color: #9e3047; }
 @media (max-width: 650px) {
+  .history-workspace { grid-template-rows: auto 1fr; }
+  .history-workspace .create-sidebar {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--line);
+    padding-block: 10px;
+  }
+  .history-workspace .create-sidebar nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .history-workspace .create-sidebar nav .button {
+    min-height: 32px;
+    padding: 5px 7px;
+    gap: 5px;
+    border-radius: 6px;
+    font-size: .75rem;
+    font-weight: 700;
+  }
   .history-workspace .create-main { padding-top: 24px; }
 }
+@media (max-width: 390px) {
+  .history-workspace .create-sidebar nav { width: 100%; }
+  .history-workspace .create-sidebar nav .button { padding-inline: 4px; }
+}
 .chat-limit-options { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 8px; }
-.chat-limit-options label { display: flex; align-items: center; gap: 6px; }
+.chat-limit-options label { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px; }
+.chat-limit-options label:has(input:checked) { background: var(--selection-background); color: var(--selection-text); }
 
 /* 게시글 문구 영역의 조작 버튼을 양쪽에 배치합니다. */
 .publish-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
