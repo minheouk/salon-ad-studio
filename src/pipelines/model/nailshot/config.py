@@ -59,7 +59,7 @@ DEFAULTS = {
                "scene_guide_image": True, "scene_guide_scale": 0.5,
                "auto_check": True, "check_candidates": 1, "check_early_stop": True, "check_retries": 0,
                "check_fix_crop": True, "check_delta_e": 0,
-               "guide_original_ratio": 80,
+               "guide_original_ratio": 80, "guide_ornament_original_ratio": 70,
                "tip_change_drink": True, "guide_left": "", "guide_right": ""},
     "sheet": {"enabled": True, "max_sets": 12, "reasoning_effort": "medium", "skip_incomplete": True},
 }

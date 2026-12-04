@@ -3,7 +3,7 @@ import base64
 import io
 import os
 
-from nailshot.config import FINGER_KEYS, FINGERS, TIP_BG_COLOR, _RetryFixedSize, save_debug
+from nailshot.config import FINGER_KEYS, FINGER_LABELS_KO, FINGERS, TIP_BG_COLOR, _RetryFixedSize, save_debug
 from nailshot.cost import fmt_cost
 from nailshot.geometry import geo_move, orient_text, side_view_text
 from nailshot.images import canvas_size, pad_to_ratio, png_bytes
@@ -13,20 +13,21 @@ from nailshot.prompt_text import (
     character_dir_text,
     zone_text,
     guide_natural_level,
-    guide_orig_ratio,
+    guide_finger_ratios,
     is_pointed,
     original_set_image,
     original_set_text,
     ornament_text,
     pointed_text,
+    ornament_original_text,
     rough_soft,
     thumb_soft,
     tip_ornaments,
     tip_shape_text,
 )
 from nailshot.prompts_image import (
-    GUIDE_ORNAMENT_SOLID_EN,
     GUIDE_NATURAL_EN,
+    GUIDE_ORNAMENT_SOLID_EN,
     GUIDE_STRICT_EN,
     NAIL_ART_KEEP_EN,
     OUTLINE_FOLLOW_EN,
@@ -91,14 +92,27 @@ class GuideMixin:
             prompt = prompt.replace(OUTLINE_FOLLOW_EN, OUTLINE_KEEP_LEN_EN) + TIP_LENGTH_EN
         prompt += side_view_text([geo_p], fingers, tip_names)
         prompt += tip_shape_text(analysis, tips) + pointed_text(analysis, fingers)
-        ratio = guide_orig_ratio(self.a.settings)  # 동그란 사진 원본 비율 (settings.yaml guide_original_ratio)
-        orig = original_set_image(design, ratio)   # 올린 팁 세트 원본 -> 원본을 보고 다듬어 그려요
-        if orig:
-            prompt += original_set_text(len(fingers) + 2, ratio) + (PRETURN_ORIG_EN if gdirs else "")
+        # 동그란 사진 원본 비율 (settings.yaml guide_original_ratio) + 장식 손가락만 더 높은 비율 (guide_ornament_original_ratio)
+        ratio, boost = guide_finger_ratios(self.a.settings, analysis, fingers)
+        orig = original_set_image(design, max([ratio, *boost.values()]))   # 올린 팁 세트 원본 -> 원본을 보고 다듬어 그려요
+        orig_ref = f"image {len(fingers) + 2}" if orig else None
+        if orig:     # 손 전체 비율이 0 이어도 장식 손가락 때문에 원본을 보내면 가장 약한 구간 문장으로 소개해요
+            prompt += original_set_text(len(fingers) + 2, ratio if ratio > 0 else 0.01) + (PRETURN_ORIG_EN if gdirs else "")
+            prompt += ornament_original_text(boost, ratio, orig_ref)
         prompt += {2: GUIDE_NATURAL_EN, 1: SCENE_NATURAL_MID_EN}.get(g_tier, "")
-        prompt += ornament_text(analysis, fingers, tip_names, orig_ref=f"image {len(fingers) + 2}" if orig else None)
+        prompt += ornament_text(analysis, fingers, tip_names, orig_ref=orig_ref)
         prompt += self._solid_ornament_text(analysis, fingers)
         return prompt + character_dir_text(analysis, fingers) + zone_text(analysis, fingers), gdirs, orig
+
+    @staticmethod
+    def _solid_ornament_text(analysis, fingers):
+        """입체 장식이 있는 손가락 -> 장식을 불투명하게 그리라는 문장 (없으면 '')"""
+        hit = sorted(k for k, items in tip_ornaments(analysis, fingers).items() if any(r for _, r, _ in items))
+        if not hit:
+            return ""
+        names = [FINGERS[k - 1] for k in hit]
+        who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+        return GUIDE_ORNAMENT_SOLID_EN.format(fingers=f"The {who} nail" + ("s" if len(names) > 1 else ""))
 
     @staticmethod
     def _guide_tip_files(fingers, tips, gdirs):
@@ -126,23 +140,16 @@ class GuideMixin:
         self._image_options(kw, False)
         return kw, img, ox, oy, q, prompt
 
-    @staticmethod
-    def _solid_ornament_text(analysis, fingers):
-        """입체 장식이 있는 손가락 -> 장식을 불투명하게 그리라는 문장 (없으면 '')"""
-        hit = sorted(k for k, items in tip_ornaments(analysis, fingers).items() if any(r for _, r, _ in items))
-        if not hit:
-            return ""
-        names = [FINGERS[k - 1] for k in hit]
-        who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-        return GUIDE_ORNAMENT_SOLID_EN.format(fingers=f"The {who} nail" + ("s" if len(names) > 1 else ""))
-
     def _worn_start(self, guide, tips, fingers, pointed, design, use_model, analysis=None):
         """팁을 손톱 자리에 그대로 붙인 그림 (start) + 모델이 실패했을 때 쓸 그림을 만드는 함수 (hard)"""
         lr = POINTED_LEN_RANGE if pointed else None
         soft = None
         if use_model:
-            soft = (rough_soft(fingers, guide_orig_ratio(self.a.settings), tip_ornaments(analysis, fingers))
-                    if design is not None else thumb_soft(fingers))
+            ratio, boost = guide_finger_ratios(self.a.settings, analysis, fingers)
+            soft = rough_soft(fingers, ratio, boost) if design is not None else thumb_soft(fingers)
+            if boost:
+                print("  (동그란 사진: 장식 손가락 " + ", ".join(FINGER_LABELS_KO[k - 1] for k in sorted(boost))
+                      + f" 은 원본 비율 {round(max(boost.values()) * 100)}% 로 그려요)")
         start = guide_paste(guide, tips, fingers, len_range=lr, geo=guide["geo"], soft=soft)
         # 모델이 실패해서 붙인 그림을 그대로 쓸 때는 엄지도 진하게 다시 붙여요
         hard = lambda: guide_paste(guide, tips, fingers, len_range=lr, geo=guide["geo"]) \

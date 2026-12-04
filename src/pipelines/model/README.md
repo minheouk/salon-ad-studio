@@ -110,8 +110,10 @@ OPENAI_API_KEY=sk-...내 키...
 | `nailshot.config.load_settings()` | `settings.yaml` 읽기 |
 | `nailshot.openai_model.OpenAIModel` | luna 인식 · Image-2 생성 (`read_prices` · `split_sheet` · `generate_scene` 등) |
 | `nailshot.banner.BannerJob` | 요청 하나: 세트 나누기 → 가격표 → 세트마다 인식 · 생성. 진행은 `q` 에 이벤트로, 취소는 `cancel_event` |
+| `nailshot.progress.Progress` | 전체 진행률(0~100%) 계산. `BannerJob` 이 `progress` 이벤트(`api_schema.BannerProgressEvent`: `percent` · `stage` · `text` · `done` · `total`)로 내보내요. 세트 나누기 0→10% · 팁 10→20% · 결과 20→99% · 끝 100%, 생성 중에는 지난 시간으로도 올리고 줄어들지 않아요 |
 | `nailshot.price_sheet.price_sheet` | 원본 팁 사진에 매장명 · 가격 배지 그리기 |
 | `nailshot.result_edit.edit_image` · `nailshot.instagram.write_post` | 결과 수정 · 게시글 작성 |
+| `nailshot.result_edit.edit_images` | 여러 장을 사진마다 따로, 동시에 수정. 중지(`cancel`) · OpenAI 한도(429) · 마감 뒤에는 남은 사진을 시작하지 않고 `CANCELLED` 등 오류로 돌려줘요 |
 | `nailshot.fake_model.FakeModel` | 요금 없는 시험용 가짜 모델 (테스트용) |
 
 모델 코드는 `src/pipelines/model/` 를 import 경로 맨 앞에 두고 `from nailshot...` 처럼 불러옵니다.
@@ -247,6 +249,7 @@ fc-cache -f
 | `banner.max_designs` | `1` | 한 번에 올릴 수 있는 사진 수 |
 | `banner.original_ratio` · `natural_level` | `0` · `0` | 장면 사진: 원본 사진을 따르는 비율 · 자연스럽게 입히는 정도 (0~100) |
 | `banner.guide_original_ratio` · `guide_natural_level` | `40` · `10` | 동그란 사진: 같은 뜻 (0~100) |
+| `banner.guide_ornament_original_ratio` | `70` | 동그란 사진: 장식(비즈 · 진주 · 큐빅 · 참 · 캐릭터)이 있는 손가락만 쓰는 원본 비율. `guide_original_ratio` 이하면 꺼져요 |
 | `banner.auto_check` | `true` | 장면 결과 자동 검수 (luna 손가락 판정). 결과는 실험 보고서에 들어갑니다. |
 | `sheet.max_sets` | `12` | 사진 1장에서 만드는 최대 장수. 넘는 세트는 뺍니다 (비용 보호). |
 | `sheet.skip_incomplete` | `true` | 가장자리에서 잘린 세트는 뺍니다. |
@@ -327,6 +330,7 @@ src/pipelines/model/hand_info/
 | 경로 | 설명 |
 |---|---|
 | `nailshot/banner.py` · `uploads.py` | 요청 흐름(세트 나누기 → 가격표 → 결과마다 인식 · 생성) · 올린 사진 읽기 |
+| `nailshot/progress.py` | 전체 진행률 계산 (`BannerJob` 이 `progress` 이벤트로 내보냄) |
 | `nailshot/price_sheet.py` | 가격표 그리기 (세트 오른쪽에 만원 단위 라벨) |
 | `nailshot/openai_model.py` · `luna.py` · `scene_gen.py` · `guide_gen.py` · `auto_check.py` | OpenAI 호출: 인식(luna) · 장면 생성 · 동그란 사진 생성(Image-2) · 자동 검수 |
 | `nailshot/sheet.py` · `tip_crop.py` · `tip_clean.py` · `tip_shape.py` · `nail_ref.py` | 팁 세트 찾기 · 회전 보정 · 팁 하나씩 자르기 · 모양 다듬기 · 손톱 모양 표본 |
