@@ -206,8 +206,35 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 
 /* 인증 입력 필드와 상태 안내 문구를 정렬합니다. */
 .auth-email { display: grid; gap: 9px; }
+.auth-password-input { position: relative; }
+.auth-email .auth-password-input input { width: 100%; }
+#auth-email:focus::placeholder,
+#auth-password:focus::placeholder { opacity: 0; }
+.auth-email .auth-password-input:has(.auth-password-toggle:not([hidden])) input { padding-inline-end: 42px; }
+.auth-password-toggle {
+  position: absolute;
+  inset: 0 4px 0 auto;
+  width: 36px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.auth-password-toggle svg { width: 19px; height: 19px; }
+.auth-password-toggle[aria-pressed="true"] .auth-eye-slash { display: none; }
+.auth-code-status { margin: 0; font-size: .85rem; color: var(--muted); }
+.auth-email-error,
+.auth-password-match { margin: 0; font-size: .85rem; color: #a11c30; }
+.auth-code-status:empty,
+.auth-email-error:empty,
+.auth-password-match:empty { display: none; }
+.auth-password-match.matches { color: #21643a; }
 .auth-email label { font-size: .88rem; font-weight: 700; }
-.auth-email label:is([for="auth-email"], [for="auth-password"]) { color: var(--muted); font-weight: 500; }
+.auth-email label:is([for="auth-email"], [for="auth-password"], [for="auth-password-confirm"]) { color: var(--muted); font-weight: 500; }
 .auth-email input { border: 1px solid var(--line); border-radius: 9px; }
 .auth-email input {
   width: 100%;

@@ -15,7 +15,7 @@ from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from secrets import token_urlsafe
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from time import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import UUID, uuid4
@@ -35,6 +35,10 @@ FIELDS = (*SHOP_FIELDS, "prompt")
 CHAT_PREFIX = "/api/ad-sessions/"
 INSTAGRAM_SECTION = "/mypage.html?section=instagram"
 INSTAGRAM_MEDIA = "/api/instagram/media/"
+SIGNUP_PASSWORD_PATH = "/api/auth/signup/password"
+SIGNUP_GRANT_TTL = 600
+signup_grants = {}
+signup_grants_lock = Lock()
 
 
 class ApiError(Exception):
@@ -196,10 +200,8 @@ class WebHandler(SimpleHTTPRequestHandler):
 
     # 신규 가입은 이메일 인증을 완료해야 웹 세션을 발급합니다.
     def signup(self):
-        credentials = self.auth_credentials()
-        if len(credentials["password"]) < 8:
-            raise ApiError("INVALID_PASSWORD", "비밀번호를 8자 이상 입력해 주세요.")
-        if supabase_auth("signup", credentials).get("access_token"):
+        email, _ = self.auth_data()
+        if supabase_auth("signup", {"email": email, "password": token_urlsafe(32)}).get("access_token"):
             raise ApiError("EMAIL_CONFIRMATION_DISABLED", "이메일 가입 인증 설정을 확인해 주세요.",
                            HTTPStatus.SERVICE_UNAVAILABLE)
 
@@ -212,13 +214,49 @@ class WebHandler(SimpleHTTPRequestHandler):
         email, _ = self.auth_data()
         supabase_auth("resend", {"email": email, "type": "signup"})
 
-    # 확인 코드 검증을 마치면 인증 쿠키를 발급합니다.
+    # 이메일을 확인하고 비밀번호 설정에만 사용할 일회성 권한을 보관합니다.
     def verify_signup_code(self):
         email, data = self.auth_data()
         code = data.get("code")
         if not isinstance(code, str) or not re.fullmatch(r"[0-9]{6,10}", code):
             raise ApiError("INVALID_CODE", "이메일로 받은 인증 코드를 입력해 주세요.")
-        self.set_auth_session(supabase_auth("verify", {"email": email, "token": code, "type": "email"}))
+        session = supabase_auth("verify", {"email": email, "token": code, "type": "email"})
+        grant = token_urlsafe(32)
+        now = time()
+        with signup_grants_lock:
+            for expired in [key for key, (deadline, _) in signup_grants.items() if deadline <= now]:
+                del signup_grants[expired]
+            signup_grants[grant] = (now + SIGNUP_GRANT_TTL, session)
+        self.signup_grant_cookie(grant, SIGNUP_GRANT_TTL)
+
+    # 가입 권한은 비밀번호 설정 경로에서만 사용합니다.
+    def signup_grant_cookie(self, grant, age):
+        secure = "; Secure" if os.environ.get("ONECUT_SECURE_COOKIES") == "1" else ""
+        self.auth_cookies = [*getattr(self, "auth_cookies", ()),
+                             f"onecut_signup={grant}; Path={SIGNUP_PASSWORD_PATH}; HttpOnly; "
+                             f"SameSite=Strict; Max-Age={age}{secure}"]
+
+    # 확인한 이메일의 비밀번호를 저장한 후에만 일반 세션을 발급합니다.
+    def complete_signup(self):
+        password = self.read_json().get("password")
+        if not isinstance(password, str) or len(password) < 8 or len(password.encode()) > 72:
+            raise ApiError("INVALID_PASSWORD", "비밀번호는 8자 이상, UTF-8 기준 72바이트 이하여야 합니다.")
+        cookie = SimpleCookie(self.headers.get("Cookie", "")).get("onecut_signup")
+        key = cookie.value if cookie else ""
+        with signup_grants_lock:
+            grant = signup_grants.pop(key, None)
+        if not grant or grant[0] <= time():
+            raise ApiError("SIGNUP_EXPIRED", "가입 인증이 만료됐습니다. 처음부터 다시 진행해 주세요.",
+                           HTTPStatus.UNAUTHORIZED)
+        deadline, session = grant
+        try:
+            supabase_auth("user", {"password": password}, access_token=session["access_token"], method="PUT")
+        except AuthError:
+            with signup_grants_lock:
+                signup_grants[key] = (deadline, session)
+            raise
+        self.set_auth_session(session)
+        self.signup_grant_cookie("", 0)
 
     # 인증 경로의 성공과 오류 응답 형식을 통일합니다.
     def run_auth(self, action):
@@ -709,6 +747,7 @@ class WebHandler(SimpleHTTPRequestHandler):
         auth_routes = {
             "/api/auth/signup": self.signup, "/api/auth/login": self.login,
             "/api/auth/resend": self.resend_signup_code, "/api/auth/verify": self.verify_signup_code,
+            SIGNUP_PASSWORD_PATH: self.complete_signup,
             "/api/auth/logout": self.logout,
         }
         if path in auth_routes:

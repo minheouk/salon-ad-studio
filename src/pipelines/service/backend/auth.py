@@ -17,7 +17,7 @@ class AuthError(Exception):
 
 
 # 인증 키를 서버에서만 사용하고 공급자의 오류 본문은 노출하지 않습니다.
-def supabase_auth(path, payload=None, access_token=None):
+def supabase_auth(path, payload=None, access_token=None, *, method=None):
     base_url = os.environ.get("SUPABASE_URL", "").rstrip("/")
     api_key = os.environ.get("SUPABASE_PUBLISHABLE_KEY") or os.environ.get("SUPABASE_ANON_KEY")
     if not base_url.startswith("https://") or not api_key:
@@ -27,7 +27,7 @@ def supabase_auth(path, payload=None, access_token=None):
     if access_token:
         headers["Authorization"] = f"Bearer {access_token}"
     body = json.dumps(payload).encode() if payload is not None else None
-    request = Request(f"{base_url}/auth/v1/{path}", data=body, headers=headers)
+    request = Request(f"{base_url}/auth/v1/{path}", data=body, headers=headers, method=method)
     try:
         with urlopen(request, timeout=8) as response:
             content = response.read()
@@ -35,9 +35,22 @@ def supabase_auth(path, payload=None, access_token=None):
     except HTTPError as error:
         with error:
             status = error.code
+            if path == "signup" and status in (400, 403, 409, 422) and is_duplicate_signup(error):
+                raise AuthError(status, "이미 가입된 이메일입니다. 로그인해 주세요.") from None
         raise provider_error(path, status) from None
     except (URLError, TimeoutError, ValueError):
         raise AuthError(HTTPStatus.BAD_GATEWAY, "이메일 인증 서비스에 연결하지 못했습니다.") from None
+
+
+# 가입 여부를 명시한 공급자 오류 코드만 확인합니다.
+def is_duplicate_signup(error: HTTPError) -> bool:
+    try:
+        payload = json.loads(error.read(8192))
+    except (OSError, ValueError):
+        return False
+    return isinstance(payload, dict) and (payload.get("error_code") or payload.get("code")) in (
+        "user_already_exists", "email_exists",
+    )
 
 
 # 공급자 상태를 기존 웹 인증 오류 형식으로 변환합니다.
