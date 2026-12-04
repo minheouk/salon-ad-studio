@@ -147,6 +147,13 @@ ORIGINAL_SET_EN = (
 
 
 GUIDE_ORIGINAL_RATIO = 0.8    # 동그란 사진: settings.yaml banner.guide_original_ratio 가 없을 때 기본값 (원본 80%)
+# 동그란 사진: 장식(흰 리본 · 참)이 맨 손톱 위에 반투명하게 비친 '젤리 유령'으로 그려지는 일이 있었어요 (43.png 검지)
+GUIDE_ORNAMENT_SOLID_EN = (
+    " SOLID ORNAMENTS: {fingers} carry raised ornaments (bows, charms, characters, beads). Draw each ornament as a "
+    "solid, opaque 3D piece sitting ON TOP of the nail, with its own color (a white bow stays milky white, never "
+    "see-through pink), its own highlight and a small contact shadow on the nail - never a faded, translucent, "
+    "jelly-like or flat ghost of it, even where the rough paste in image 1 looks pale or blurry there. Its print "
+    "(e.g. leopard spots on a bow) stays on the ornament itself; the rest of the nail keeps the tip's own pattern.")
 
 ORIGINAL_MID_EN = (
     " ORIGINAL TIP SET: image {n} is the ORIGINAL photo of this press-on tip set as the customer uploaded it, with the "
