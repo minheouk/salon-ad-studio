@@ -18,6 +18,7 @@ Pillow>=11,<13
 # ── 모델 (네일 장면 사진 실험 서버: src/pipelines/model/)
 openai>=1.99
 fastapi
+pydantic>=2,<3          # api_schema.py 가 직접 import
 uvicorn
 python-multipart
 numpy
