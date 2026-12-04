@@ -1,5 +1,5 @@
 import { request } from "./api.js?v=instagram-error-code";
-import "./app.js";
+import "./app.js?v=signup-password-ui";
 import { dateLabel, deleteChat, listChats } from "./chats.js";
 
 const list = document.querySelector("#chat-list");

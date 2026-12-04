@@ -1,4 +1,4 @@
-import "./app.js";
+import "./app.js?v=signup-password-ui";
 import { editAdImages, generateAd, retryDelay } from "./api.js";
 import { listChats, loadChat, saveChat } from "./chats.js";
 import { getPublishDraft, restorePublishDraft, setApiResults } from "./publish.js?v=export-selection-count";
