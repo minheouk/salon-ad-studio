@@ -127,8 +127,8 @@ function validatePrompt(field, counter) {
   const length = Array.from(field.value.trim()).length;
   counter.textContent = `${length} / ${MAX_PROMPT_LENGTH}자`;
   counter.classList.toggle("field-error", length > MAX_PROMPT_LENGTH);
-  if (!length && field.required) field.setCustomValidity("프롬프트를 입력해 주세요.");
-  else if (length > MAX_PROMPT_LENGTH) field.setCustomValidity("프롬프트는 200자까지 입력할 수 있습니다.");
+  if (!length && field.required) field.setCustomValidity("네일팁 개수와 가격을 입력해 주세요.");
+  else if (length > MAX_PROMPT_LENGTH) field.setCustomValidity("200자까지 입력할 수 있습니다.");
   else field.setCustomValidity("");
 }
 

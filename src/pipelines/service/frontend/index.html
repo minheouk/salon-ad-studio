@@ -5,24 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="네일 사진 한 장으로 이달의 아트부터 인스타그램 게시까지 준비하세요.">
   <title>원컷 네일 | 사진 1장이면 끝</title>
-  <link rel="stylesheet" href="./styles.css?v=signup-form-polish">
-  <link rel="stylesheet" href="./landing.css?v=hero-motion">
+  <link rel="stylesheet" href="./styles.css?v=compact-menu">
+  <link rel="stylesheet" href="./landing.css?v=compact-menu">
   <script src="./hero-motion.js?v=hero-motion" type="module"></script>
-  <script src="./app.js?v=signup-form-polish" type="module"></script>
+  <script src="./app.js?v=compact-menu" type="module"></script>
   <script src="./landing-gallery.js?v=hover-pause" type="module"></script>
 </head>
 <body class="landing-page">
   <div class="first-screen">
     <header class="site-header">
       <a class="brand brand-wordmark" href="./" aria-label="원컷 네일 홈">onecut</a>
-      <button class="landing-menu-toggle" type="button" aria-expanded="false" aria-controls="landing-account" aria-label="계정 메뉴">
+      <button class="compact-menu-toggle" type="button" aria-expanded="false" aria-controls="landing-account" aria-label="계정 메뉴">
         <span aria-hidden="true"></span>
       </button>
       <nav id="landing-account" aria-label="계정">
         <button class="button button-outline" type="button" data-guest data-auth="로그인">로그인</button>
-        <a class="button button-primary button-brand" href="./create.html" data-auth-create>광고 만들기</a>
         <a class="button button-outline" href="./mypage.html" data-account hidden>마이페이지</a>
         <button class="button button-outline" type="button" data-account data-logout hidden>로그아웃</button>
+        <a class="button button-primary button-brand" href="./create.html" data-auth-create>광고 만들기</a>
         <p class="auth-status" data-logout-status role="status"></p>
       </nav>
     </header>

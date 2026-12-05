@@ -625,30 +625,54 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 .history-workspace .chat-title-edit { width: 36px; height: 36px; }
 .history-workspace .chat-title-edit svg { width: 16px; height: 16px; }
 .history-workspace :is(.chat-remove, #disconnect-instagram) { color: #9e3047; }
-@media (max-width: 650px) {
-  .history-workspace { grid-template-rows: auto 1fr; }
+.compact-menu-toggle {
+  display: none;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+}
+.compact-menu-toggle span {
+  width: 17px;
+  height: 2px;
+  background: currentColor;
+  box-shadow: 0 5px, 0 -5px;
+}
+
+@media (max-width: 780px) {
+  .history-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
   .history-workspace .create-sidebar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     border-inline-end: 0;
     border-bottom: 1px solid var(--line);
     padding-block: 10px;
   }
-  .history-workspace .create-sidebar nav {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .history-workspace .create-sidebar nav .button {
-    min-height: 32px;
-    padding: 5px 7px;
-    gap: 5px;
-    border-radius: 6px;
-    font-size: .75rem;
-    font-weight: 700;
-  }
+  .history-workspace .create-sidebar nav { margin: 0; }
   .history-workspace .create-main { padding-top: 24px; }
-}
-@media (max-width: 390px) {
-  .history-workspace .create-sidebar nav { width: 100%; }
-  .history-workspace .create-sidebar nav .button { padding-inline: 4px; }
+  .compact-menu-toggle { display: grid; }
+  .compact-menu-toggle + nav:not([hidden]) {
+    display: none;
+    position: absolute;
+    z-index: 2;
+    inset: calc(100% + 4px) var(--compact-menu-inset, 12px) auto auto;
+    width: min(220px, calc(100% - 24px));
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 12px 28px #28152e18;
+  }
+  .compact-menu-toggle[aria-expanded="true"] + nav:not([hidden]) { display: grid; }
 }
 .chat-limit-options { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 8px; }
 .chat-limit-options label { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px; }

@@ -43,24 +43,6 @@
   font-weight: 650;
 }
 
-.landing-menu-toggle {
-  display: none;
-  width: 44px;
-  height: 44px;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #fff;
-  color: inherit;
-  cursor: pointer;
-}
-.landing-menu-toggle span {
-  width: 17px;
-  height: 2px;
-  background: currentColor;
-  box-shadow: 0 5px, 0 -5px;
-}
-
 /* 히어로: 가운데 카피와 버튼 주위로 서비스 흐름 애니메이션이 지나갑니다. */
 .landing-page .hero {
   --tile-shadow: 0 12px 32px rgba(23, 21, 25, .1);
@@ -543,20 +525,7 @@
 
 @media (max-width: 780px) {
   .landing-page .site-header { min-height: 64px; padding-block: 10px; }
-  .landing-menu-toggle { display: grid; }
-  .landing-page .site-header nav {
-    display: none;
-    position: absolute;
-    z-index: 2;
-    inset: calc(100% + 4px) var(--landing-gutter) auto auto;
-    width: min(220px, 100%);
-    padding: 10px;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: #fff;
-    box-shadow: 0 12px 28px #28152e18;
-  }
-  .landing-menu-toggle[aria-expanded="true"] + nav { display: grid; }
+  .landing-page .site-header { --compact-menu-inset: var(--landing-gutter); }
 }
 
 @media (max-width: 530px) {
