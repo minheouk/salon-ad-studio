@@ -31,6 +31,13 @@
   padding-inline: 22px;
   font-size: 1rem;
 }
+@media (min-width: 781px) {
+  .landing-page .site-header :is([data-guest], [data-auth-create], [data-account]) {
+    min-height: 40px;
+    padding: 8px 16px;
+    font-size: .9375rem;
+  }
+}
 .landing-page .site-header .button, .landing-page main .button {
   border-radius: 999px;
   font-weight: 650;
