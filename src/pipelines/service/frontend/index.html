@@ -6,7 +6,8 @@
   <meta name="description" content="네일 사진 한 장으로 이달의 아트부터 인스타그램 게시까지 준비하세요.">
   <title>원컷 네일 | 사진 1장이면 끝</title>
   <link rel="stylesheet" href="./styles.css?v=signup-form-polish">
-  <link rel="stylesheet" href="./landing.css?v=sticky-header">
+  <link rel="stylesheet" href="./landing.css?v=hero-motion">
+  <script src="./hero-motion.js?v=hero-motion" type="module"></script>
   <script src="./app.js?v=signup-form-polish" type="module"></script>
   <script src="./landing-gallery.js?v=hover-pause" type="module"></script>
 </head>
@@ -27,10 +28,83 @@
     </header>
 
     <main id="main">
-      <section class="hero" aria-label="원컷 네일 소개">
-        <a class="button button-primary button-brand" href="./create.html" data-auth-create>
-          광고 만들기 <span aria-hidden="true">↗</span>
-        </a>
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <h1 id="hero-title">사진 <span class="brand-title-accent">1장</span>이면 끝</h1>
+          <p class="hero-sub">이달의 아트부터 인스타그램 게시까지.</p>
+          <p class="hero-desc">네일 사진 한 장으로 가격표와 게시글을 만들어 보세요.</p>
+          <a class="button button-primary button-brand" href="./create.html" data-auth-create>
+            광고 만들기 <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+
+        <!-- 서비스 흐름을 보여 주는 장식용 애니메이션입니다. 내용은 hero-motion.js가 채웁니다. -->
+        <div class="hero-stage" aria-hidden="true">
+          <div class="hero-tiles">
+            <figure class="hero-tile tile-a"><picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture><span class="tile-label"></span></figure>
+            <figure class="hero-tile tile-b"><picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture></figure>
+            <figure class="hero-tile tile-c"><picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture></figure>
+            <figure class="hero-tile tile-d"><picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture></figure>
+          </div>
+
+          <div class="hero-card-slot">
+            <div class="flow-card" data-state="idle">
+              <div class="flow-drop">
+                <svg class="flow-upload" viewBox="0 0 24 24"><path d="M12 16V4m-4 4 4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+                <span class="flow-hint">이달의 아트를 끌어다 놓으세요</span>
+                <picture class="flow-thumb"><source type="image/webp"><img alt="" width="1080" height="1350"></picture>
+                <span class="flow-chip"></span>
+              </div>
+              <div class="flow-prompt">
+                <p><span class="flow-prompt-text"></span><i class="flow-caret"></i></p>
+                <span class="flow-generate">생성</span>
+              </div>
+              <div class="flow-status">
+                <span class="flow-loading">광고 사진 만드는 중…<i></i></span>
+                <span class="flow-badge">✓ 광고 4장 완성</span>
+                <span class="flow-publish">인스타그램에 게시</span>
+              </div>
+            </div>
+
+            <div class="post-card">
+              <div class="post-head">
+                <span class="post-avatar"><span>원</span></span>
+                <div class="post-user"><p><b>onecut_nail_demo</b> <span>· 방금</span></p><small>원컷 네일 데모샵</small></div>
+                <svg class="post-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+              </div>
+              <div class="post-photo">
+                <div class="post-track">
+                  <picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture>
+                  <picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture>
+                  <picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture>
+                  <picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture>
+                </div>
+                <span class="post-next"><svg viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></svg></span>
+              </div>
+              <div class="post-dots"><i></i><i></i><i></i><i></i></div>
+              <div class="post-actions">
+                <span class="post-like">
+                  <svg viewBox="0 0 24 24"><path d="M16.8 3.6c-2 0-3.7 1.1-4.8 2.8-1.1-1.7-2.8-2.8-4.8-2.8C4.3 3.6 2 6 2 9c0 5.4 7.2 10.3 10 11.6 2.8-1.3 10-6.2 10-11.6 0-3-2.3-5.4-5.2-5.4Z"/></svg>
+                  <b class="post-like-count">0</b>
+                  <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+                </span>
+                <span><svg viewBox="0 0 24 24"><path d="M20.7 16.5A9.3 9.3 0 1 0 17.3 20l4.2 1.4-.8-4.9Z"/></svg><b>12</b></span>
+                <span><svg viewBox="0 0 24 24"><path d="M21.5 2.8 9.6 10.4M21.5 2.8 14.7 21.2l-5.1-10.8L2.5 5.6l19-2.8Z"/></svg><b>21</b></span>
+                <svg class="post-save" viewBox="0 0 24 24"><path d="M19.5 21 12 14.3 4.5 21V3h15v18Z"/></svg>
+              </div>
+              <div class="post-text">
+                <p class="post-caption"><b>onecut_nail_demo</b> <span class="post-caption-text"></span></p>
+                <p class="post-more-text">더 보기</p>
+              </div>
+              <span class="post-done">✓ 게시 완료</span>
+            </div>
+          </div>
+
+          <div class="hero-cursor">
+            <picture class="hero-cursor-chart"><source type="image/webp"><img alt="" width="1080" height="1350"></picture>
+            <svg class="hero-cursor-arrow" viewBox="0 0 24 24"><path d="M2.5 1.5v18.2l4.6-4.4 3 6.9 3-1.3-2.9-6.8h6.4L2.5 1.5Z"/></svg>
+          </div>
+        </div>
       </section>
 
       <section class="landing-section landing-tinted" aria-labelledby="problem-title">
