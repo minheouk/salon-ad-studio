@@ -480,7 +480,9 @@
   scrollbar-width: none;
 }
 .landing-gallery-slides figure { min-width: 0; scroll-snap-align: start; }
-.landing-gallery-slides img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: contain; background: var(--onecut-canvas); }
+.landing-gallery-slides picture { display: block; aspect-ratio: 4 / 5; }
+.landing-gallery-slides img { display: block; width: 100%; height: 100%; object-fit: contain; background: var(--onecut-canvas); }
+.landing-gallery-slides .landing-gallery-price img { background: #fff; }
 .landing-gallery-controls {
   position: absolute;
   inset: 9px 9px auto;
