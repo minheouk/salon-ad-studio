@@ -1,7 +1,7 @@
-import "./app.js?v=signup-form-polish";
+import "./app.js?v=compact-menu";
 import { editAdImages, generateAd, retryDelay } from "./api.js";
 import { chatTitle, listChats, loadChat, renameChat, saveChat } from "./chats.js?v=chat-title";
-import { getPublishDraft, restorePublishDraft, setApiResults } from "./publish.js?v=selection-style";
+import { getPublishDraft, restorePublishDraft, setApiResults } from "./publish.js?v=export-selection";
 import { describeResultImages } from "./result-images.js";
 
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
@@ -21,6 +21,7 @@ const photoHelp = document.querySelector("#photo-help");
 const photoHelpToggle = photoHelp.querySelector("summary");
 const prompt = document.querySelector("#prompt");
 const promptCount = document.querySelector("#prompt-count");
+const imagePromptSummary = document.querySelector("#image-prompt-summary");
 
 let photoHelpOpenedByHover = false;
 photoHelpToggle.addEventListener("pointerenter", (event) => {
@@ -403,7 +404,6 @@ resultTimeline.addEventListener("click", (event) => {
 
 document.querySelector("#cancel-image-edit").addEventListener("click", () => editDialog.close());
 
-const imagePromptSummary = document.querySelector("#image-prompt-summary");
 const batchStatus = document.querySelector("#batch-edit-status");
 const applyEdits = document.querySelector("#apply-edits");
 let failedEdits = [];

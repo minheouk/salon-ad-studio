@@ -574,11 +574,8 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 .workflow-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 /* 내보낼 이미지의 선택 여부와 게시 순번을 표시합니다. */
 .export-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.export-option { overflow: hidden; display: grid; gap: 6px; padding: 5px 5px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: inherit; cursor: pointer; }
-.export-option[aria-pressed="true"] { border-color: var(--accent); }
-.export-option-label { display: grid; gap: 4px; padding: 4px; border-radius: 5px; }
-.export-option[aria-pressed="true"] .export-option-label { background: var(--selection-background); color: var(--selection-text); }
-.export-option[aria-pressed="true"] .selection-order { color: inherit; }
+.export-option { overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 5px 5px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: inherit; cursor: pointer; }
+.export-option[aria-pressed="true"] { border-color: var(--accent); background: var(--selection-background); }
 .selection-order { color: var(--muted); font-size: .8rem; }
 /* 게시 미리보기에서 이미지 순서와 이동 버튼을 배치합니다. */
 .publish-images { display: flex; gap: 8px; overflow-x: auto; padding: 0 0 4px; list-style: none; }

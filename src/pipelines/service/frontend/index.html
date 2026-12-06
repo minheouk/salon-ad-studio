@@ -7,7 +7,7 @@
   <title>원컷 네일 | 사진 1장이면 끝</title>
   <link rel="stylesheet" href="./styles.css?v=compact-menu">
   <link rel="stylesheet" href="./landing.css?v=compact-menu">
-  <script src="./hero-motion.js?v=hero-motion" type="module"></script>
+  <script src="./hero-motion.js?v=hero-motion-reset" type="module"></script>
   <script src="./app.js?v=compact-menu" type="module"></script>
   <script src="./landing-gallery.js?v=hover-pause" type="module"></script>
 </head>
@@ -15,10 +15,10 @@
   <div class="first-screen">
     <header class="site-header">
       <a class="brand brand-wordmark" href="./" aria-label="원컷 네일 홈">onecut</a>
-      <button class="compact-menu-toggle" type="button" aria-expanded="false" aria-controls="landing-account" aria-label="계정 메뉴">
+      <button class="compact-menu-toggle" type="button" aria-expanded="false" aria-controls="landing-account" aria-label="메뉴">
         <span aria-hidden="true"></span>
       </button>
-      <nav id="landing-account" aria-label="계정">
+      <nav id="landing-account" aria-label="메뉴">
         <button class="button button-outline" type="button" data-guest data-auth="로그인">로그인</button>
         <a class="button button-outline" href="./mypage.html" data-account hidden>마이페이지</a>
         <button class="button button-outline" type="button" data-account data-logout hidden>로그아웃</button>
@@ -190,23 +190,38 @@
             <div class="landing-gallery-card" role="group" aria-label="이달의 아트 예시 1">
               <div class="gallery-grid landing-gallery-slides" id="gallery-slides-1" tabindex="0" aria-label="가격표와 네일팁 이미지 슬라이드">
                 <figure>
-                  <img src="./assets/gallery/set-01/price-table.png" alt="네일 디자인 네 세트와 가격이 적힌 가격표">
+                  <picture>
+                    <source srcset="./assets/gallery/set-01/price-table.webp" type="image/webp">
+                    <img src="./assets/gallery/set-01/price-table.jpg" alt="네일 디자인 네 세트와 가격이 적힌 가격표" width="751" height="1000" loading="lazy">
+                  </picture>
                   <figcaption>가격표</figcaption>
                 </figure>
                 <figure>
-                  <img src="./assets/gallery/set-01/nail-tip-1.png" alt="라떼 잔을 든 손의 아이보리 마블 네일">
+                  <picture>
+                    <source srcset="./assets/gallery/set-01/nail-tip-1.webp" type="image/webp">
+                    <img src="./assets/gallery/set-01/nail-tip-1.jpg" alt="라떼 잔을 든 손의 아이보리 마블 네일" width="800" height="1000" loading="lazy">
+                  </picture>
                   <figcaption>네일팁 이미지 1</figcaption>
                 </figure>
                 <figure>
-                  <img src="./assets/gallery/set-01/nail-tip-2.png" alt="라임 잔을 든 손의 데이지 네일" loading="lazy">
+                  <picture>
+                    <source srcset="./assets/gallery/set-01/nail-tip-2.webp" type="image/webp">
+                    <img src="./assets/gallery/set-01/nail-tip-2.jpg" alt="라임 잔을 든 손의 데이지 네일" width="800" height="1000" loading="lazy">
+                  </picture>
                   <figcaption>네일팁 이미지 2</figcaption>
                 </figure>
                 <figure>
-                  <img src="./assets/gallery/set-01/nail-tip-3.png" alt="파란 잔을 든 손의 별빛 네일" loading="lazy">
+                  <picture>
+                    <source srcset="./assets/gallery/set-01/nail-tip-3.webp" type="image/webp">
+                    <img src="./assets/gallery/set-01/nail-tip-3.jpg" alt="파란 잔을 든 손의 별빛 네일" width="800" height="1000" loading="lazy">
+                  </picture>
                   <figcaption>네일팁 이미지 3</figcaption>
                 </figure>
                 <figure>
-                  <img src="./assets/gallery/set-01/nail-tip-4.png" alt="오렌지 잔을 든 손의 코랄 그라데이션 네일" loading="lazy">
+                  <picture>
+                    <source srcset="./assets/gallery/set-01/nail-tip-4.webp" type="image/webp">
+                    <img src="./assets/gallery/set-01/nail-tip-4.jpg" alt="오렌지 잔을 든 손의 코랄 그라데이션 네일" width="800" height="1000" loading="lazy">
+                  </picture>
                   <figcaption>네일팁 이미지 4</figcaption>
                 </figure>
               </div>
@@ -218,19 +233,31 @@
             <div class="landing-gallery-card" role="group" aria-label="이달의 아트 예시 2">
               <div class="gallery-grid landing-gallery-slides" id="gallery-slides-2" tabindex="0" aria-label="가격표와 네일팁 이미지 슬라이드">
                 <figure>
-                  <img src="./assets/gallery/set-02/price-table.png" alt="레드, 로즈, 네이비 네일 세트의 가격표" loading="lazy">
+                  <picture>
+                    <source srcset="./assets/gallery/set-02/price-table.webp" type="image/webp">
+                    <img src="./assets/gallery/set-02/price-table.jpg" alt="레드, 로즈, 네이비 네일 세트의 가격표" width="800" height="695" loading="lazy">
+                  </picture>
                   <figcaption>가격표</figcaption>
                 </figure>
                 <figure>
-                  <img src="./assets/gallery/set-02/nail-tip-1.png" alt="와인잔과 레드 네일" loading="lazy">
+                  <picture>
+                    <source srcset="./assets/gallery/set-02/nail-tip-1.webp" type="image/webp">
+                    <img src="./assets/gallery/set-02/nail-tip-1.jpg" alt="와인잔과 레드 네일" width="678" height="847" loading="lazy">
+                  </picture>
                   <figcaption>네일팁 이미지 1</figcaption>
                 </figure>
                 <figure>
-                  <img src="./assets/gallery/set-02/nail-tip-2.png" alt="와인잔과 로즈 네일" loading="lazy">
+                  <picture>
+                    <source srcset="./assets/gallery/set-02/nail-tip-2.webp" type="image/webp">
+                    <img src="./assets/gallery/set-02/nail-tip-2.jpg" alt="와인잔과 로즈 네일" width="677" height="845" loading="lazy">
+                  </picture>
                   <figcaption>네일팁 이미지 2</figcaption>
                 </figure>
                 <figure>
-                  <img src="./assets/gallery/set-02/nail-tip-3.png" alt="파란 칵테일 잔과 네이비 네일" loading="lazy">
+                  <picture>
+                    <source srcset="./assets/gallery/set-02/nail-tip-3.webp" type="image/webp">
+                    <img src="./assets/gallery/set-02/nail-tip-3.jpg" alt="파란 칵테일 잔과 네이비 네일" width="678" height="850" loading="lazy">
+                  </picture>
                   <figcaption>네일팁 이미지 3</figcaption>
                 </figure>
               </div>

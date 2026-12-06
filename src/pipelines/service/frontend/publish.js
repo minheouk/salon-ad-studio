@@ -160,10 +160,7 @@ function renderOptions() {
     name.textContent = image.title;
     const order = document.createElement("span");
     order.className = "selection-order";
-    const label = document.createElement("span");
-    label.className = "export-option-label";
-    label.append(name, order);
-    button.append(thumbnail(image), label);
+    button.append(thumbnail(image), name, order);
     button.addEventListener("click", () => selectImage(index));
     return button;
   }));

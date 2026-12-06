@@ -94,9 +94,16 @@ function press(element) {
   }, 200);
 }
 
-// 다음 달 장면을 준비합니다. 이때 화면에 보이는 요소는 idle 상태의 플로우 카드뿐입니다.
+function showIdleCard() {
+  card.dataset.state = 'idle';
+  promptText.textContent = '';
+  post.classList.remove('is-done');
+}
+
+// 프레임 지연으로 마지막 이벤트를 건너뛰어도 다음 장면은 idle 상태에서 시작합니다.
 function resetScene(cycle) {
   stage.classList.add('is-instant');
+  showIdleCard();
   tiles.forEach((tile) => tile.classList.remove('is-in', 'is-collected'));
   cursor.classList.remove('is-visible', 'is-dragging');
   moveCursor(-140, centerOf(stage.querySelector('.flow-drop')).y, 0);
@@ -142,7 +149,7 @@ const EVENTS = [
   [13300, () => showSlide(1)],
   [14200, () => showSlide(2)],
   [15100, () => showSlide(3)],
-  [16300, () => { card.dataset.state = 'idle'; post.classList.remove('is-done'); promptText.textContent = ''; }],
+  [16300, showIdleCard],
 ];
 
 // 매 프레임 시간에 따라 바뀌는 글자(프롬프트 타이핑, 좋아요 수)를 그립니다.
