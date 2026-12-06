@@ -1,7 +1,7 @@
-import "./app.js?v=signup-form-polish";
+import "./app.js?v=compact-menu";
 import { editAdImages, generateAd, retryDelay } from "./api.js";
 import { chatTitle, listChats, loadChat, renameChat, saveChat } from "./chats.js?v=chat-title";
-import { getPublishDraft, restorePublishDraft, setApiResults } from "./publish.js?v=copy-loading";
+import { getPublishDraft, restorePublishDraft, setApiResults } from "./publish.js?v=export-selection";
 import { describeResultImages } from "./result-images.js";
 
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
@@ -21,6 +21,7 @@ const photoHelp = document.querySelector("#photo-help");
 const photoHelpToggle = photoHelp.querySelector("summary");
 const prompt = document.querySelector("#prompt");
 const promptCount = document.querySelector("#prompt-count");
+const imagePromptSummary = document.querySelector("#image-prompt-summary");
 
 let photoHelpOpenedByHover = false;
 photoHelpToggle.addEventListener("pointerenter", (event) => {
@@ -127,8 +128,8 @@ function validatePrompt(field, counter) {
   const length = Array.from(field.value.trim()).length;
   counter.textContent = `${length} / ${MAX_PROMPT_LENGTH}자`;
   counter.classList.toggle("field-error", length > MAX_PROMPT_LENGTH);
-  if (!length && field.required) field.setCustomValidity("프롬프트를 입력해 주세요.");
-  else if (length > MAX_PROMPT_LENGTH) field.setCustomValidity("프롬프트는 200자까지 입력할 수 있습니다.");
+  if (!length && field.required) field.setCustomValidity("네일팁 개수와 가격을 입력해 주세요.");
+  else if (length > MAX_PROMPT_LENGTH) field.setCustomValidity("200자까지 입력할 수 있습니다.");
   else field.setCustomValidity("");
 }
 
@@ -265,7 +266,7 @@ function renderImagePromptSummary(images = describeResultImages(apiResults)) {
     item.append(text, remove);
     return [item];
   });
-  document.querySelector("#image-prompt-summary").replaceChildren(...items);
+  imagePromptSummary.replaceChildren(...items);
 }
 
 // 서버가 반환한 이미지와 해당 이미지의 수정 버튼을 카드로 만듭니다.
@@ -457,6 +458,7 @@ async function submitImageEdits(targets, common, status) {
     ({ index, prompt: image_prompt })), currentImages);
   showPendingTurn(`이미지 ${targets.length}장을 수정하고 있습니다…`, request,
     targets.map(({ index }) => currentImages[index]));
+  imagePromptSummary.hidden = true;
   showEditProgress(true);
   try {
     const images = targets.map(({ image_id, image_prompt }) => ({ image_id, image_prompt }));
@@ -502,6 +504,7 @@ async function submitImageEdits(targets, common, status) {
     }
     return false;
   } finally {
+    imagePromptSummary.hidden = false;
     pendingTurnStatus.classList.remove("is-loading");
     if (Date.now() >= editCooldownUntil) showEditProgress(false);
   }

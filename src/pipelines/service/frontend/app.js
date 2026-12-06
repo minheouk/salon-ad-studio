@@ -269,13 +269,13 @@ logoutButton?.addEventListener("click", async () => {
   }
 });
 
-// 좁은 화면에서 계정 메뉴의 열림 상태를 관리합니다.
-const menuToggle = document.querySelector(".landing-menu-toggle");
-const accountMenu = document.querySelector("#landing-account");
-if (menuToggle && accountMenu) {
+// 좁은 화면에서 상단 메뉴의 열림 상태를 관리합니다.
+const menuToggle = document.querySelector(".compact-menu-toggle");
+if (menuToggle) {
+  const menu = document.getElementById(menuToggle.getAttribute("aria-controls"));
   const compactHeader = matchMedia("(max-width: 780px)");
 
-  function closeAccountMenu() {
+  function closeMenu() {
     menuToggle.setAttribute("aria-expanded", "false");
   }
 
@@ -285,15 +285,15 @@ if (menuToggle && accountMenu) {
   });
 
   document.addEventListener("click", (event) => {
-    if (!menuToggle.contains(event.target) && !accountMenu.contains(event.target)) closeAccountMenu();
+    if (!menuToggle.contains(event.target) && !menu.contains(event.target)) closeMenu();
   });
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !dialog.open && menuToggle.getAttribute("aria-expanded") === "true") {
-      closeAccountMenu();
+      closeMenu();
       menuToggle.focus();
     }
   });
 
-  compactHeader.addEventListener("change", closeAccountMenu);
+  compactHeader.addEventListener("change", closeMenu);
 }
