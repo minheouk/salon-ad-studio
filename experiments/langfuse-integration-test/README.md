@@ -19,7 +19,6 @@ LLM 호출 기록(요청, 응답, 토큰, 걸린 시간, 이미지)을 팀 공�
 | 항목 | 받는 곳 |
 |---|---|
 | Docker Desktop | 설치 후 실행 중이어야 합니다 |
-| uv | 5번(Docker 없이 Python으로 실행)에만 필요합니다. `pip install uv` 또는 [설치 안내](https://docs.astral.sh/uv/getting-started/installation/) |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | PM에게 받습니다 |
 | `OPENAI_API_KEY`, `OPENAI_TEXT_MODEL` | `salon-ad-studio`의 `.env`에 있는 팀 값과 같습니다. 모의 요청만 할 때는 필요 없습니다 |
 
@@ -53,7 +52,7 @@ OPENAI_TEXT_MODEL=서비스와_같은_모델
 
 > `.env`는 절대 커밋하거나 채팅방에 올리지 않습니다. (`.gitignore`, `.dockerignore`에 이미 들어 있습니다)
 
-## 4. 실행 (Docker, 권장)
+## 4. 실행 (Docker)
 
 이 폴더에서 PowerShell로 실행합니다.
 
@@ -92,23 +91,7 @@ docker run --rm -v "${PWD}\.env:/app/.env:ro" langfuse-check python multimodal_t
 >
 > `--env-file .env`는 쓰지 마세요. 값에 따옴표가 있으면 따옴표까지 그대로 넘어가서 주소가 깨집니다. 위처럼 파일을 마운트하면 안전합니다.
 
-## 5. 실행 (Docker 없이 Python으로)
-
-Python 3.10~3.12를 쓰세요. 3.15처럼 너무 새 버전은 패키지 설치가 실패할 수 있습니다.
-
-```powershell
-uv venv .venv --python 3.10
-```
-
-```powershell
-uv pip install --python .venv\Scripts\python.exe -r requirements.txt
-```
-
-```powershell
-.venv\Scripts\python.exe mock_trace.py
-```
-
-## 6. 기록 확인
+## 5. 기록 확인
 
 1. 실행 결과에 나온 `기록 전송 완료:` 링크를 엽니다. (Langfuse 로그인 필요, 팀 프로젝트 초대는 PM에게 요청)
 2. 또는 Langfuse 웹 → 왼쪽 메뉴 **Tracing**에서 최신 기록을 봅니다.
@@ -120,7 +103,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 
 > 인터넷에 "Docker로 띄운 Langfuse에서 이미지가 안 보이면 `docker-compose.yml`을 고치라"는 글이 있습니다. 그건 Langfuse를 직접 띄운 경우(MinIO 저장소) 이야기입니다. 우리는 Cloud를 쓰고 이미지는 Langfuse의 AWS 저장소에 올라가므로 해당이 없습니다.
 
-## 7. 우리 코드에 붙이는 법
+## 6. 우리 코드에 붙이는 법
 
 OpenAI를 부르는 파일에서 import 한 줄만 바꾸면 **그 클라이언트의 모든 호출이 자동으로 기록**됩니다. 호출 코드(`client.responses.create(...)`)는 그대로 둡니다.
 
@@ -152,7 +135,7 @@ get_client().flush()
 >
 > 서비스 코드에 실제로 붙이려면 루트 `requirements.txt`에 `langfuse`를 추가해야 합니다. 이 파일은 공용이므로 PM 승인이 필요합니다.
 
-## 8. 자주 나는 문제
+## 7. 자주 나는 문제
 
 | 증상 | 원인과 해결 |
 |---|---|
@@ -161,5 +144,4 @@ get_client().flush()
 | 실행은 성공했는데 기록이 안 보임 | `flush()` 누락이거나 반영 지연입니다. 30초쯤 기다린 뒤 새로고침하세요 |
 | `OPENAI_API_KEY가 없습니다` / `OPENAI_TEXT_MODEL가 없습니다` | `.env`에 값을 넣으세요 (1번 표 참고) |
 | 코드를 받았는데 예전처럼 동작함 | 이미지를 다시 빌드하세요 (`docker build -t langfuse-check .`) |
-| `pip install` 실패 | Python 버전이 너무 새 것일 수 있습니다. 3.10으로 venv를 만드세요 |
 | 토큰 표에서 `total`이 실제의 2배로 보임 | Langfuse가 OpenAI Responses API의 토큰 이름(`input_tokens`, `output_tokens`, `total_tokens`)을 모두 더해서 생기는 표시 문제입니다. 실제 사용량은 `total_tokens` 값을 보세요 |
