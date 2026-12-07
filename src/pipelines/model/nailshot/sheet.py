@@ -433,7 +433,23 @@ def rotate_keep(img, deg, fill=(245, 245, 245)):
     from PIL import Image
     W, H = img.size
     cx, cy = W / 2, H / 2
-    out = img.rotate(deg, resample=Image.BICUBIC, expand=True, fillcolor=fill)
+    rotated = img.convert("RGBA").rotate(deg, resample=Image.BICUBIC, expand=True,
+                                          fillcolor=(0, 0, 0, 0))
+    try:
+        import numpy as np
+        import cv2
+        pixels = np.asarray(rotated).copy()
+        mask = np.where(pixels[:, :, 3] < 255, 255, 0).astype(np.uint8)
+        if mask.any():
+            pixels[:, :, :3] = cv2.inpaint(pixels[:, :, :3], mask, 5, cv2.INPAINT_TELEA)
+            pixels[mask > 0, 3] = 255
+        out = Image.fromarray(pixels, "RGBA").convert(img.mode)
+    except (ImportError, ModuleNotFoundError):
+        import numpy as np
+        source = np.asarray(img.convert("RGB"))
+        border = np.concatenate((source[0], source[-1], source[:, 0], source[:, -1]), axis=0)
+        bg = tuple(int(v) for v in np.median(border, axis=0))
+        out = img.rotate(deg, resample=Image.BICUBIC, expand=True, fillcolor=bg if img.mode == "RGB" else fill)
     ncx, ncy = out.width / 2, out.height / 2
     a = math.radians(deg); ca, sa = math.cos(a), math.sin(a)
     return out, (lambda p: (ncx + (p[0] - cx) * ca + (p[1] - cy) * sa, ncy - (p[0] - cx) * sa + (p[1] - cy) * ca))
