@@ -64,13 +64,17 @@ docker build -f experiments/model-langfuse-docker/Dockerfile -t salon-model-lf .
 
 레포 맨 위에서 실행합니다. 레포 전체를 `/app`에 마운트하므로 `.env`, `data/`, 결과 `outputs/`가 그대로 쓰입니다.
 
-**서빙 API 서버 (기본 명령, 포트 8004)**
+**서빙 API 서버**
+
+`<내 API 포트>`에는 `docs/vm_member_guide.md`의 포트 표에 있는 **자기 API 포트**(`800N`)를 적습니다. 다른 사람 포트나 팀 데모 포트 `8000`은 쓰지 않습니다.
 
 ```powershell
-docker run --rm --network host -v "${PWD}:/app" salon-model-lf
+docker run --rm --network host -v "${PWD}:/app" salon-model-lf python -m src.pipelines.serving.api.server --port <내 API 포트>
 ```
 
-서버는 `127.0.0.1`에만 열리므로 `--network host`가 필요합니다. 포트는 각자 번호(`800N`)를 쓰고, 바꾸려면 끝에 `python -m src.pipelines.serving.api.server --port 800N`을 붙입니다.
+> `--port`를 빼면 서버 기본값 `8004`(서빙 담당 개인 포트)로 열리므로 꼭 적어 주세요.
+
+서버는 `127.0.0.1`에만 열리므로 `--network host`가 필요합니다.
 
 **다른 스크립트 실행**
 

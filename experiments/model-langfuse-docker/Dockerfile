@@ -19,6 +19,5 @@ COPY requirements.txt ./requirements.txt
 COPY experiments/model-langfuse-docker/requirements.txt ./experiments/model-langfuse-docker/requirements.txt
 RUN pip install -r experiments/model-langfuse-docker/requirements.txt
 
-# 서버는 127.0.0.1 에만 열리므로 실행할 때 --network host 를 붙입니다 (README 참고).
+# 포트는 사람마다 달라서 기본 명령을 두지 않습니다. 실행할 때 자기 포트를 적습니다 (README 참고).
 WORKDIR /app
-CMD ["python", "-m", "src.pipelines.serving.api.server", "--port", "8004"]
