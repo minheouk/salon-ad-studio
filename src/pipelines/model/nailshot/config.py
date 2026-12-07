@@ -61,7 +61,7 @@ DEFAULTS = {
     "banner": {"max_designs": 5, "tip_paste": False, "tip_paste_after": True, "tip_guide": False, "guide_inset": True,
                "guide_model": True, "guide_lock_direction": True, "scene_ref_guide": True,
                "guide_quality": "medium", "original_ratio": 70, "natural_level": 50, "guide_natural_level": 100,
-               "guide_finger_crops": True, "scene_tip_images": True, "scene_ornament_original": True, "guide_ornament_original": True, "scene_hide_hidden": True, "scene_tip_length": True,
+               "guide_finger_crops": True, "scene_tip_images": True, "scene_design_from_guide": True, "scene_ornament_original": True, "guide_ornament_original": True, "scene_hide_hidden": True, "scene_crop_max_pad": 0.1, "scene_tip_length": True,
                "scene_guide_image": True, "scene_guide_scale": 0.5,
                "auto_check": True, "check_candidates": 1, "check_early_stop": True, "check_retries": 0,
                "check_fix_crop": True, "check_delta_e": 0,

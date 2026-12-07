@@ -17,15 +17,23 @@ import api_schema as S
 from PIL import Image, ImageOps
 
 from nailshot.config import FINGER_LABELS_KO, TIP_DIR_KO, UserError
+from nailshot.coord_log import LUNA_KEY, ROW_KEY, luna_coords, row_coords
 from nailshot.images import clean_set_photo
 from nailshot.price_sheet import assign_set_prices, price_sheet
-from nailshot.prompt_text import character_dir_hints, raised_fingers, tip_3d_zones, tip_zone_hints
-from nailshot.report import RunReport, run_bind, run_unbind
+from nailshot.prompt_text import (
+    character_dir_hints,
+    raised_fingers,
+    reconcile_set_checks,
+    tip_3d_zones,
+    tip_zone_hints,
+)
+from nailshot.report import RunReport, run_bind, run_note, run_unbind
 from nailshot.scenes import list_scenes, scene_path
 from nailshot.sheet import (
     SET_UPRIGHT,
     hi_set,
     inspect_set_safe,
+    neighbor_rows,
     orient_set,
     rotate_keep,
     set_crop,
@@ -75,7 +83,7 @@ def set_hints(crop, cr, st, hi_src, user_dir):
              "refs": list(crop.info.get("tip_refs", []))}
     if user_dir:
         hints["user_up"] = True
-    hints.update(hi_set(hi_src, st, cr))
+    hints.update(hi_set(hi_src, st, cr, crop.info.get("neighbor_rows")))
     return hints
 
 
@@ -193,6 +201,10 @@ class BannerJob:
             zs = tip_zone_hints(tip_imgs, tipset)        # 손가락별 무늬 구간 (luna 세트 확인에서 잰 값 - 추가 호출 없음)
             z3 = tip_3d_zones(tip_imgs, tipset)      # 손가락별 입체(캐릭터 · 3D 장식) 구간 - 엄지 ~ 새끼 어디든
             an = dict(an, tip_char_dirs=cd, tip_zones=zs, tip_3d_zones=z3)
+            an, notes = reconcile_set_checks(an, tip_imgs, tipset)      # 투명 바탕 · 팁 모양: 두 luna 판단이 다르면 잰 값 쪽으로
+            for k_, v_ in notes.items():
+                print(f"  [{k_}] {v_}")
+            run_note(**notes)
             for k, h_ in enumerate(cd):
                 if h_:
                     print(f"  [캐릭터 방향] {FINGER_LABELS_KO[k]}: {h_}")
@@ -352,8 +364,10 @@ class BannerJob:
         out = []
         for st in sets_reading_order(sets_up):
             self.check_cancelled()
-            crop = set_crop(full_up, st) if st.get("complete", True) or not skip_incomplete else None
+            others = neighbor_rows(sets_up, st)          # 다른 세트 줄 쪽은 하얗게 (위 · 아래 줄 팁이 끼지 않게)
+            crop = set_crop(full_up, st, others) if st.get("complete", True) or not skip_incomplete else None
             if crop is not None:
+                crop.info["neighbor_rows"] = others      # 고해상도 세트 사진도 똑같이 잘라요
                 out.append((st, crop))
         return out
 
@@ -371,7 +385,7 @@ class BannerJob:
             return [prices[0]] * n_sets
         return [prices.pop(0) if prices else None for _ in range(n_sets)]
 
-    def set_items(self, n, pairs, set_prices, hi_src):
+    def set_items(self, n, pairs, set_prices, hi_src, turn=0.0):
         """[(세트, 잘라낸 사진)] + 세트마다 가격 -> 만들 사진 목록, 설명, 가격 붙은 세트"""
         out, info, priced = [], [], []
         for (st, crop), price in zip(pairs, set_prices):
@@ -379,7 +393,9 @@ class BannerJob:
                 priced.append((st, price))           # 가격 라벨은 회전 보정한 사진 위에
             cr = crop.copy()
             cr.thumbnail((self.model.a.ref_size, self.model.a.ref_size))
-            out.append((png_of(cr), cr, set_hints(crop, cr, st, hi_src, self.req["user_dir"])))
+            hints = set_hints(crop, cr, st, hi_src, self.req["user_dir"])
+            hints["luna_coords"] = luna_coords(st, turn)       # 실험 기록용 (팁 자르기에는 안 써요)
+            out.append((png_of(cr), cr, hints))
             info.append((n, f"{n + 1}번 사진 · {len(out)}세트" + (f" · 가격 {price}" if price else "")
                          + (f" · {st['summary_ko']}" if st.get("summary_ko") else "")))
         return out, info, priced
@@ -395,7 +411,7 @@ class BannerJob:
         pairs = self.usable_sets(full_up, sets_up)
         layout = [st for st, _ in pairs]        # 위치 규칙(왼쪽 · 오른쪽 · 행 · 열 · 세트 번호)으로 세트마다 가격
         _, set_prices = assign_set_prices(layout, self.base_prices(len(pairs), prices), self.req.get("price_rules"))
-        out, info, priced = self.set_items(n, pairs, set_prices, hi_src)
+        out, info, priced = self.set_items(n, pairs, set_prices, hi_src, turn)
         if priced:
             self.add_price_sheet(n, raw, turn, priced, len(out), layout_sets=layout)
         if not out:       # 세트 사진이 아니면 사진 전체를 1개로
@@ -453,7 +469,9 @@ class BannerJob:
             return w
         if data and data.get("tips"):        # luna 팁 행 위아래를 사진에서 재서 확인 (틀리면 행 전체가 밀려요)
             try:
+                before = h2
                 h2, note = check_row(cr2, h2)
+                self.report.item(k, **{ROW_KEY: row_coords(cr2, before, h2)})
             except Exception as e:
                 note = f"확인 실패 - luna 그대로 ({type(e).__name__})"
             if note:
@@ -512,6 +530,11 @@ class BannerJob:
         with ThreadPoolExecutor(max_workers=4) as ex:
             list(ex.map(lambda iw: self._prepare_one(*iw), sets))
 
+    def record_luna_coords(self, i, hints):
+        """luna 가 답한 팁 좌표를 실험 기록에 (세트 사진이 아니면 없음)"""
+        if isinstance(hints, dict) and hints.get("luna_coords"):
+            self.report.item(i, **{LUNA_KEY: hints["luna_coords"]})
+
     def split_items(self):
         """세트 나누기 -> 만들 목록. 실패하면 오류 이벤트를 보내고 None"""
         self.put("sets_stage", S.BannerStageEvent(item=0, step="analyzing", text="세트 나누는 중..."))
@@ -525,6 +548,7 @@ class BannerJob:
         names = self.req["names"]
         for i, (n, lab) in enumerate(info):
             self.report.item(i, **{"원본 사진": names[n] if n < len(names) else n + 1, "세트 설명": lab})
+            self.record_luna_coords(i, work_items[i][2])
         self.put("sets", S.BannerSetsEvent(total=len(work_items), dropped=dropped, items=[
             S.BannerSetItem(item=i, source=n, label=lab, thumb=data_url(w[1], SET_PREVIEW_QUALITY), is_set=bool(w[2]),
                             tips_chart=self.chart_url(w),

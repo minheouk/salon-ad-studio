@@ -53,19 +53,26 @@ from nailshot.prompts_image import (
     SCENE_PROMPT,
 )
 from nailshot.report import run_note
+from nailshot.scene_fit import SCENE_CROP_MAX_PAD, fit_scene
 from nailshot.scene_guide import (
     GUIDE_FINGER_CROPS,
     NAIL_GUIDE_EN,
+    CLOSEUPS_REF_EN,
+    GUIDE_ONLY_EN,
+    GUIDE_SHAPE_EN,
     PRETURN_ORIG_EN,
+    SCENE_DESIGN_FROM_GUIDE,
     SCENE_GUIDE_IMAGE,
     SCENE_GUIDE_SCALE,
     SCENE_PRETURN,
     SCENE_TIP_IMAGES,
     SCENE_TIP_LENGTH,
     finger_map_text,
+    closeup_fingers_text,
     hidden_refs_text,
     hide_fingers,
     guide_finger_crops,
+    mark_closeup,
     nail_guide_image,
     scene_dirs,
     scene_tip_detail_text,
@@ -296,21 +303,35 @@ class SceneMixin:
         return gi, oi
 
     @staticmethod
+    def _worn_crops(sp, worn, ggeo):
+        """손가락별 조각. 동그란 사진만 보낼 땐 조각마다 다른 손가락 손톱을 회색으로 덮어요 (옆 손톱 디자인이 끼지 않게)"""
+        if not sp.strict:
+            return guide_finger_crops(worn, ggeo, sp.tip_fingers)
+        out = []
+        for k in sp.tip_fingers:
+            others = [o for o in ggeo if o != k]
+            out += guide_finger_crops(hide_fingers(worn, ggeo, others) if others else worn, ggeo, [k])
+        return out
+
+    @staticmethod
     def _add_worn_crops(sp):
         """동그란 사진을 손가락별로 잘라 보내요 (장면 손톱 방향으로 돌려서) -> {손가락: 이미지 번호}"""
         crop_idx = {}
         worn, guide = sp.worn_sent, sp.guide
-        if not (sp.gi and guide and sp.bn.get("guide_finger_crops", GUIDE_FINGER_CROPS)):
+        if not ((sp.gi or sp.strict) and guide and sp.bn.get("guide_finger_crops", GUIDE_FINGER_CROPS)):
             return crop_idx
         ggeo = guide.get("geo") or {}
         sdirs = scene_dirs(sp.geo_all, sp.tip_fingers, sp.cw, sp.ch) if SCENE_PRETURN else {}
-        for k, c in guide_finger_crops(worn, guide.get("geo"), sp.tip_fingers):
+        for k, c in SceneMixin._worn_crops(sp, worn, ggeo):
             gg = ggeo.get(k)
             if k in sdirs and gg:        # 동그란 사진 속 손톱 방향 -> 장면 손톱 방향으로 돌려요
                 gdx = (gg["tip"][0] - gg["base"][0]) * worn.width
                 gdy = (gg["tip"][1] - gg["base"][1]) * worn.height
                 if abs(gdx) + abs(gdy) >= 1:
                     c = turn_image(c, turn_deg(*sdirs[k]) - turn_deg(gdx, gdy))
+            if sp.strict:                # 동그란 사진 전체 대신 이 조각만 보내요 -> 가이드 그림과 같은 글자로 짝
+                c = mark_closeup(c, k)
+                sp.closeups = {**getattr(sp, "closeups", {}), k: c}
             sp.images.append((f"worn_{FINGER_KEYS[k - 1]}.png", png_bytes(c), "image/png"))
             crop_idx[k] = len(sp.images)
         if crop_idx:
@@ -319,18 +340,26 @@ class SceneMixin:
         return crop_idx
 
     @staticmethod
-    def _add_tip_images(sp):
-        """손가락별 원본 팁 사진 (디자인 디테일 기준) -> 프롬프트 덧붙임.
-        동그란 사진은 다시 그린 그림이라 진주 라인 · 레이스 같은 디테일이 빠질 수 있어요"""
-        if not sp.send_tips:
-            return ""
-        sdirs = scene_dirs(sp.geo_all, sp.tip_fingers, sp.cw, sp.ch) if SCENE_PRETURN else {}
+    def _append_tips(sp, sdirs):
+        """팁 사진을 장면 손톱 방향으로 돌려 보낼 그림에 -> sp.tip_idx"""
         for k, t in zip(sp.tip_fingers, sp.tips):
             ti = tip_flat(t)
             if k in sdirs:               # 손톱 끝이 위인 팁 사진 -> 장면 손톱 방향으로 돌려요
                 ti = turn_image(ti, turn_deg(*sdirs[k]), fill=TIP_BG_COLOR)
             sp.images.append((f"tip_{FINGER_KEYS[k - 1]}.png", png_bytes(ti), "image/png"))
             sp.tip_idx[k] = len(sp.images)
+
+    @staticmethod
+    def _add_tip_images(sp, analysis=None):
+        """손가락별 원본 팁 사진 (디자인 디테일 기준) -> 프롬프트 덧붙임.
+        장면 = 동그란 사진만(scene_design_from_guide)이면 보내지 않아요."""
+        if sp.strict:
+            print("  (장면 디자인 = 동그란 사진과 손가락별 조각만 - 원본 팁 · 세트 사진은 안 보냄)")
+            return ""
+        if not sp.send_tips:
+            return ""
+        sdirs = scene_dirs(sp.geo_all, sp.tip_fingers, sp.cw, sp.ch) if SCENE_PRETURN else {}
+        SceneMixin._append_tips(sp, sdirs)
         text = scene_tip_detail_text(sp.tip_idx, f" (image {sp.gi})" if sp.gi else "", turned=bool(sdirs))
         if sdirs and sp.oi:
             text += PRETURN_ORIG_EN
@@ -360,10 +389,11 @@ class SceneMixin:
             if lt:
                 print("  (손가락별 팁 길이: " + ("가이드 그림의 끝점으로 알려 줌)" if sp.ngi else "숫자로 알려 줌)"))
         tnames = self._tip_names(sp)
-        prompt += orient_text(sp.geo_all, sp.tip_fingers, sp.cw, sp.ch, tnames, laid=False,
-                              preturned=bool(SCENE_PRETURN and ((sp.send_tips and sp.tip_idx) or sp.crop_idx)))
+        ot = orient_text(sp.geo_all, sp.tip_fingers, sp.cw, sp.ch, tnames, laid=False,
+                         preturned=bool(SCENE_PRETURN and ((sp.send_tips and sp.tip_idx) or sp.crop_idx)))
+        prompt += ot.replace("tip image", "close-up") if sp.strict else ot
         prompt += side_view_text(sp.geo_all, sp.tip_fingers, tnames)
-        prompt += tip_shape_text(analysis, sp.tips_all or sp.tips)
+        prompt += GUIDE_SHAPE_EN if sp.strict else tip_shape_text(analysis, sp.tips_all or sp.tips)
         if sp.pointed:
             prompt += POINTED_EN.format(shape=(analysis or {}).get("nail_shape", "").upper())
         return prompt
@@ -374,6 +404,11 @@ class SceneMixin:
         print(f"  (자연스러움 레벨 {lvl * 100:.0f}: " + ("정확히 복사" if lvl < 0.34 else "균형" if lvl < 0.67
                                                      else "자연스러움 최우선") + ")")
         both = sp.gi and sp.oi
+        if sp.strict:
+            run_note(**{"팁 끝 모양(luna)": (analysis or {}).get("nail_shape") or "unknown",
+                        "장면 참고 비율(동그란:원본)": "동그란 사진 손가락별 조각만"})
+            print("  (장면: 손톱에 붙이지 않고 참고만 - 동그란 사진 손가락별 조각만, 글자로 짝)")
+            return add_look(prompt + GUIDE_ONLY_EN, self.a.settings)
         run_note(**{"팁 끝 모양(luna)": (analysis or {}).get("nail_shape") or "unknown",
                     "장면 참고 비율(동그란:원본)": f"{100 * sp.nat:.0f}:{100 * sp.r_orig:.0f}" if both else
                     ("동그란 사진만" if sp.gi else "원본만")})
@@ -423,7 +458,7 @@ class SceneMixin:
         """입체 장식(비즈 · 큐빅 · 진주 · 참 · 캐릭터)이 있는 손가락이 장면에 보이면, 원본 세트 사진을 그 장식 모양 전용으로 보내요
         (settings.yaml banner.scene_ornament_original). 원본을 이미 보내면 그걸 써요. -> 이미지 번호 또는 None.
         나머지 디자인의 출처 규칙(scene_ref_text)은 바꾸지 않아요 - 장식 부분만 [팁 사진 + 원본], 동그란 사진은 자리만."""
-        if sp.oi or design is None or not sp.bn.get("scene_ornament_original", True):
+        if sp.oi or design is None or sp.strict or not sp.bn.get("scene_ornament_original", True):
             return sp.oi
         hit = raised_fingers(analysis, sp.tip_fingers)
         o = original_set_image(design, 1.0) if hit else None
@@ -458,7 +493,8 @@ class SceneMixin:
         save_debug("scene_" + sp.tag, {"1_sent_scene": sp.canvas, "3_refined": refined, "5_result": out,
                                        **({"3_first_candidate": first_refined} if refined is not first_refined else {}),
                                        **((ac_sum or {}).get("_debug") or {}),
-                                       **({"2_ref_worn_example": sp.worn} if sp.gi else {}),
+                                       **({"2_ref_worn_example": sp.worn} if sp.gi or sp.strict else {}),
+                                       **{f"2_closeup_{k}": c for k, c in getattr(sp, "closeups", {}).items()},
                                        **{f"0_tip{f}": tp for f, tp in zip(range(1, len(tips_all) + 1), tips_all)}},
                    text=json.dumps({"mode": "guide_and_original", "prompt": prompt, "fingers": sp.tip_fingers,
                                     "analysis": analysis}, ensure_ascii=False, indent=1, default=str))
@@ -490,7 +526,8 @@ class SceneMixin:
                              side=self.hand_side(scene_id), pointed=is_pointed(analysis), tips=tips, tip_fingers=tip_fingers,
                              tips_all=tips_all, keep=[], geo_all=[], crop_idx={}, tip_idx={}, worn=None, guide=None, g_usd=0.0,
                              worn_sent=None, hidden=[], orig_grey=False,
-                             send_tips=bool(tips) and bool(bn.get("scene_tip_images", SCENE_TIP_IMAGES)))
+                             send_tips=bool(tips) and bool(bn.get("scene_tip_images", SCENE_TIP_IMAGES)),
+                             from_guide=bool(bn.get("scene_design_from_guide", SCENE_DESIGN_FROM_GUIDE)), strict=False)
         # ① 동그란 사진: 참조용 손 + 손가락별로 나눈 팁(엄지~새끼) + 올린 원본 (비율 = original_ratio)
         if tips_all:
             sp.worn, sp.guide, sp.g_usd = self._worn_guide(tips_all, sp.side, tag, analysis=analysis, design=design)
@@ -500,6 +537,23 @@ class SceneMixin:
         sp.r_orig = orig_ratio(self.a.settings)
         sp.nat = 1.0 - sp.r_orig                         # 동그란 사진 비중
         return sp
+
+    def _bg_refs(self, sp, g_img, o_img, design, analysis):
+        """참고 그림 보내기 -> (보이는 손가락, 손가락별 짝 안내, 참고 설명).
+        동그란 사진만이면 동그란 사진 전체는 안 보내고 손가락별 조각만 (그림 속 위치로 짝 맞추다 약지 디자인이 중지에 갔어요)"""
+        side = "left" if sp.side == "left" else "right"
+        if sp.strict:
+            sp.gi, sp.oi = None, None
+            sp.crop_idx = self._add_worn_crops(sp)
+            sp.strict = bool(sp.crop_idx)
+        if sp.strict:
+            names, missing = closeup_fingers_text(sp.tip_fingers, sp.crop_idx)
+            return names, missing, CLOSEUPS_REF_EN.format(side=side)
+        sp.gi, sp.oi = self._add_refs(sp, g_img, o_img)
+        sp.orn_oi = self._add_ornament_original(sp, design, analysis)
+        names, missing = scene_fingers_text(sp.tip_fingers, analysis, sp.gi, sp.oi)
+        return names, missing, scene_ref_text(sp.gi, sp.oi, side, sp.nat if sp.gi and sp.oi else 0,
+                                              tip_detail=sp.send_tips)
 
     def _bg_then_paste(self, scene, scene_id, tips, tip_fingers, hands, analysis, tips_all, desc, size, on_partial,
                        design=None, set_hide=None):
@@ -519,29 +573,29 @@ class SceneMixin:
         ox, oy = (W1 - W0) // 2, (H1 - H0) // 2
         self._bg_geos(sp, hands, lambda x, y: ((x * W0 + ox) / W1, (y * H0 + oy) / H1), W0 / W1)
         design = self._hide_hidden(sp, design, set_hide)
-        g_img = sp.worn_sent if sp.worn_sent is not None and sp.nat > 0 else None
-        o_img = original_set_image(design, 1.0) if design is not None and (sp.r_orig > 0 or g_img is None) else None
+        sp.strict = sp.from_guide and sp.worn_sent is not None     # 장면 = 동그란 사진만 (원본 사진은 아예 안 보내요)
+        g_img = sp.worn_sent if sp.worn_sent is not None and (sp.nat > 0 or sp.strict) else None
+        o_img = original_set_image(design, 1.0) if design is not None and not sp.strict and (
+            sp.r_orig > 0 or g_img is None) else None
         sp.images = [("scene.png", png_bytes(sp.canvas), "image/png")]
         sp.ends = tip_end_points(sp.geo_all, tip_fingers, tips, sp.cw, sp.ch) \
             if sp.bn.get("scene_tip_length", SCENE_TIP_LENGTH) else []
         sp.ngi = self._add_guide_image(sp)
-        sp.gi, sp.oi = self._add_refs(sp, g_img, o_img)
-        sp.orn_oi = self._add_ornament_original(sp, design, analysis)
-        names, missing = scene_fingers_text(tip_fingers, analysis, sp.gi, sp.oi)
+        names, missing, refs = self._bg_refs(sp, g_img, o_img, design, analysis)
         prompt = SCENE_FROM_GUIDE_PROMPT.format(
-            obj=obj, refs=scene_ref_text(sp.gi, sp.oi, "left" if sp.side == "left" else "right",
-                                         sp.nat if sp.gi and sp.oi else 0, tip_detail=sp.send_tips),
-            fingers=names, missing=missing, drink_part=self._bg_drink_part(drink_word, drink), bg=bg.rstrip(".")) + extra
+            obj=obj, refs=refs, fingers=names, missing=missing, drink_part=self._bg_drink_part(drink_word, drink),
+            bg=bg.rstrip(".")) + extra
         if sp.padded:
             prompt += (" Image 1 was widened to a new frame by stretching its edge pixels; the new background must "
                        "fill the WHOLE frame naturally, with no stretched streaks, borders or bars.")
         if sp.ngi:
             prompt += NAIL_GUIDE_EN.format(n=sp.ngi)
         # 손가락 지도: 그림 속 위치가 아니라 JSON(장면 = nailhand/, 동그란 사진 = reference/)의 손가락 이름으로 짝 맞추기
-        sp.crop_idx = self._add_worn_crops(sp)
+        if not sp.strict:
+            sp.crop_idx = self._add_worn_crops(sp)
         prompt += finger_map_text(sp.geo_all, (sp.guide or {}).get("geo") if sp.gi else None, tip_fingers, sp.gi,
                                   sp.crop_idx, guide_n=sp.ngi)
-        prompt += self._add_tip_images(sp)
+        prompt += self._add_tip_images(sp, analysis)
         prompt = self._bg_natural(sp, prompt + self._bg_tail_prompt(sp, analysis), analysis)
         kw = dict(model=self.model, prompt=prompt, n=1, size=f"{sp.cw}x{sp.ch}",
                   quality=QUALITY.get(int(size or 768), "medium"), image=sp.images)
@@ -674,6 +728,19 @@ class SceneMixin:
                                     nails=nails), self.a.settings) \
             + (f" Extra request from the customer (highest priority): {desc.strip()[:300]}." if desc and desc.strip() else "")
 
+    def _fit_scene(self, scene, hands):
+        """결과 비율과 많이 다른 레퍼런스는 손톱이 모두 들어가게 먼저 잘라요 (손톱 좌표도 같이 옮겨요)"""
+        bn = self.a.settings["banner"]
+        try:
+            pad = float(bn.get("scene_crop_max_pad", SCENE_CROP_MAX_PAD))
+        except (TypeError, ValueError):
+            pad = SCENE_CROP_MAX_PAD
+        scene2, hands2, note = fit_scene(scene, hands, *self._canvas_wh(), max(0.0, min(0.5, pad)))
+        if note:
+            print(f"  (장면 사진 맞추기) {note}")
+            run_note(**{"장면 사진 자르기": note})
+        return scene2, hands2
+
     @staticmethod
     def _moved_hands(hands, W0, H0, W1, H1):
         """넓힌 만큼 손톱 위치도 옮겨요"""
@@ -756,6 +823,7 @@ class SceneMixin:
         tip_fingers = list(range(1, len(tips) + 1))
         hands = self.ref_hands(scene_id) if tips else None     # 레퍼런스에서 인식한 손·손가락
         if hands:
+            scene, hands = self._fit_scene(scene, hands)
             tips, tip_fingers = self._visible_tips(scene, scene_id, hands, tips, tip_fingers, an)
             done = self._route_tips(scene, scene_id, tips, tip_fingers, hands, analysis, tips_all, desc, size,
                                     on_partial, orig_set, set_hide)

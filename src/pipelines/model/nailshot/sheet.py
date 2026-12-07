@@ -381,14 +381,58 @@ def _row_mask(size, pts, L):
     return m.filter(ImageFilter.GaussianBlur(max(2, L * 0.06)))
 
 
-def set_crop(img, st):
-    """세트 1개(팁 중심점들) -> 그 줄만 또렷하고 둘레는 부드럽게 하얗게 한 잘라낸 사진 (세트 인식 결과). 줄을 못 만들면 None."""
+# 옆 세트 끊기: 세트 사진은 팁 가운데 줄에서 위아래로 팁 길이의 0.72배까지 또렷하게 남겨요. 줄 간격이 좁은 사진은
+#   그 안에 위 · 아래 줄 팁 끝이 들어와서, luna 세트 확인이 1세트는 위 줄 팁 끝을, 2세트는 아래 줄 팁까지를 이 줄로 봤어요
+#   (실험 20261207_162221: luna 위 55 · 아래 243 -> 실제 98 · 252 / luna 182 · 304 -> 실제 101 · 269).
+#   다른 세트 줄(팁 가운데를 이은 선)에 더 가까운 자리는 하얗게 = 두 줄의 가운데 선에서 끊어요 (팁 끝 좌표는 안 써요)
+SET_NEIGHBOR_CUT = True
+
+
+def _poly_dist(xx, yy, pts):
+    """픽셀마다 점들을 이은 꺾은선까지 거리"""
+    import numpy as np
+    d = np.full(xx.shape, np.inf, np.float32)
+    for (ax, ay), (bx, by) in (list(zip(pts, pts[1:])) or [(pts[0], pts[0])]):
+        vx, vy = bx - ax, by - ay
+        t = np.clip(((xx - ax) * vx + (yy - ay) * vy) / ((vx * vx + vy * vy) or 1.0), 0, 1)
+        d = np.minimum(d, np.hypot(xx - ax - t * vx, yy - ay - t * vy))
+    return d
+
+
+def _neighbor_keep(box, own, others):
+    """잘라낼 상자 안에서 이 세트 줄이 더 가까운 자리 = 255, 다른 세트 줄이 더 가까운 자리 = 0 (L 사진) 또는 None"""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    x0, y0, x1, y1 = box
+    st = max(1, min(x1 - x0, y1 - y0) // 160)          # 성긴 격자에서 재고 늘려요 (경계는 곧은 선이라 충분해요)
+    yy, xx = np.mgrid[y0:y1:st, x0:x1:st].astype(np.float32)
+    d_own = _poly_dist(xx, yy, own)
+    near = np.zeros(xx.shape, bool)
+    for o in others:
+        if len(o) >= 2:
+            near |= _poly_dist(xx, yy, o) < d_own
+    if not near.any():
+        return None
+    keep = Image.fromarray(np.where(near, 0, 255).astype(np.uint8)).resize((x1 - x0, y1 - y0), Image.BILINEAR)
+    return keep.filter(ImageFilter.GaussianBlur(1.5))
+
+
+def neighbor_rows(sets, st):
+    """세트 st 를 뺀 나머지 세트들의 팁 가운데 점 목록 (사진 비율) -> set_crop 에 넘겨요"""
+    return [[(float(t["x"]), float(t["y"])) for t in o.get("tips", []) if "x" in t and "y" in t]
+            for o in sets if o is not st]
+
+
+def set_crop(img, st, others=None):
+    """세트 1개(팁 중심점들) -> 그 줄만 또렷하고 둘레는 부드럽게 하얗게 한 잘라낸 사진 (세트 인식 결과). 줄을 못 만들면 None.
+    others = 같은 사진의 다른 세트 팁 가운데 점들 [[(x, y) 비율], ...] -> 그 줄 쪽 자리는 하얗게 (neighbor_rows)"""
     from PIL import Image
     W, H = img.size
     pts, ends, bases, wids, refs = _set_points(st, W, H)
     if len(pts) < 2:
         return None
     H0 = H                                 # tip_length 는 원래 사진 높이 기준
+    oth = [[(x * W, y * H) for x, y in o] for o in (others or []) if len(o) >= 2] if SET_NEIGHBOR_CUT else []
     turn = set_axis_turn(ends, bases) if SET_UPRIGHT and SET_CROP_ROTATE else None
     if turn is not None and abs(turn) >= SET_ROTATE_MIN_DEG:
         # 세트를 통째로 돌려 팁 축을 세로(Y축 일직선)로 -> 그 다음에 세트를 잘라요
@@ -397,14 +441,13 @@ def set_crop(img, st):
         pts = [mp(p) for p in pts]
         ends = [mp(e) if e else None for e in ends]
         bases = [mp(b) if b else None for b in bases]
+        oth = [[mp(p) for p in o] for o in oth]
     order = _row_order(pts)
     pts, ends, bases = [pts[k] for k in order], [ends[k] for k in order], [bases[k] for k in order]
     wids, refs = [wids[k] for k in order], [refs[k] for k in order]
     L = max(0.03, min(0.5, float(st.get("tip_length") or 0.1))) * H0
     # luna 가 찾은 세트 줄만 또렷하게, 둘레는 부드럽게 하얗게 (다른 세트 · 판이 섞여 보이지 않게)
     m = _row_mask((W, H), pts, L)
-    faded = Image.blend(img, Image.new("RGB", (W, H), (245, 245, 245)), SET_OUTSIDE_FADE)
-    out = Image.composite(img, faded, m)
     bx = m.point(lambda v: 255 if v > 20 else 0).getbbox()
     if not bx:
         return None
@@ -412,7 +455,7 @@ def set_crop(img, st):
     bx = (max(0, bx[0] - pad), max(0, bx[1] - pad), min(W, bx[2] + pad), min(H, bx[3] + pad))
     if min(bx[2] - bx[0], bx[3] - bx[1]) < 48:
         return None
-    out = out.crop(bx)
+    out = _faded_crop(img, m, bx, pts, oth)
     # 세트는 돌리지 않아요: 팁 순서 = 사진에 보이는 왼쪽 -> 오른쪽 그대로. 방향은 tip_crops 에서 팁마다 세워요
     out.info["tip_pts"] = [(x - bx[0], y - bx[1]) for x, y in pts]      # 팁을 하나씩 잘라 손가락별 참고 사진으로 써요
     out.info["tip_ends"] = [(e[0] - bx[0], e[1] - bx[1]) if e else None for e in ends]    # 팁마다 손톱 끝 - luna
@@ -424,13 +467,27 @@ def set_crop(img, st):
     return out
 
 
-def hi_set(hi_src, st, cr):
+def _faded_crop(img, m, bx, pts, oth):
+    """상자 bx 로 잘라 줄(m)만 또렷하게, 나머지 · 다른 세트 줄 쪽은 하얗게"""
+    from PIL import Image, ImageChops
+    mc = m.crop(bx)
+    r = max(bx[2] - bx[0], bx[3] - bx[1]) / 2          # 이보다 먼 세트는 이 상자 안 어디서도 더 가깝지 않아요
+    oth = [o for o in oth if any(bx[0] - r <= x <= bx[2] + r and bx[1] - r <= y <= bx[3] + r for x, y in o)]
+    keep = _neighbor_keep(bx, pts, oth) if oth else None
+    if keep is not None:
+        mc = ImageChops.multiply(mc, keep)
+    part = img.crop(bx)
+    faded = Image.blend(part, Image.new("RGB", part.size, (245, 245, 245)), SET_OUTSIDE_FADE)
+    return Image.composite(part, faded, mc)
+
+
+def hi_set(hi_src, st, cr, others=None):
     """고해상도 원본(회전 보정한 사진) + 세트 인식 결과 + 보통 크기 세트 사진 -> {"hi": 고해상도 세트 사진, "hi_scale": 배율}.
     같은 세트를 같은 비율로 잘라서 좌표는 배율만 곱하면 돼요. 원본이 더 크지 않거나 실패하면 {}."""
     if hi_src is None:
         return {}
     try:
-        c = set_crop(hi_src, st)
+        c = set_crop(hi_src, st, others)
     except Exception:
         return {}
     if c is None or c.width <= cr.width * 1.05:
@@ -657,7 +714,23 @@ def rotate_keep(img, deg, fill=(245, 245, 245)):
     from PIL import Image
     W, H = img.size
     cx, cy = W / 2, H / 2
-    out = img.rotate(deg, resample=Image.BICUBIC, expand=True, fillcolor=fill)
+    rotated = img.convert("RGBA").rotate(deg, resample=Image.BICUBIC, expand=True,
+                                          fillcolor=(0, 0, 0, 0))
+    try:
+        import numpy as np
+        import cv2
+        pixels = np.asarray(rotated).copy()
+        mask = np.where(pixels[:, :, 3] < 255, 255, 0).astype(np.uint8)
+        if mask.any():
+            pixels[:, :, :3] = cv2.inpaint(pixels[:, :, :3], mask, 5, cv2.INPAINT_TELEA)
+            pixels[mask > 0, 3] = 255
+        out = Image.fromarray(pixels, "RGBA").convert(img.mode)
+    except (ImportError, ModuleNotFoundError):
+        import numpy as np
+        source = np.asarray(img.convert("RGB"))
+        border = np.concatenate((source[0], source[-1], source[:, 0], source[:, -1]), axis=0)
+        bg = tuple(int(v) for v in np.median(border, axis=0))
+        out = img.rotate(deg, resample=Image.BICUBIC, expand=True, fillcolor=bg if img.mode == "RGB" else fill)
     ncx, ncy = out.width / 2, out.height / 2
     a = math.radians(deg); ca, sa = math.cos(a), math.sin(a)
     return out, (lambda p: (ncx + (p[0] - cx) * ca + (p[1] - cy) * sa, ncy - (p[0] - cx) * sa + (p[1] - cy) * ca))
