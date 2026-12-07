@@ -121,7 +121,7 @@ SPLIT_INSTRUCTIONS = (
     "product photo with text. A row is any line of 4-6 neighbouring tips that touch or overlap. If 8 or more "
     "separate nail tips (not on a hand) are visible, this IS a tip sheet - find the rows and never answer "
     "is_tip_sheet=false. If a row has 6 tips, still return it with all 6 tips. "
-    "Find every set. Each physical tip belongs to exactly ONE set: never reuse a tip in another set, never combine tips from different rows, and never return overlapping or duplicate sets. A set is one compact row/cluster of 4-6 neighbouring tips; in a two-column layout, keep the left and right clusters separate. If two candidate sets would contain the same tip, assign that tip only to the visually closest row/cluster. Find every set. For each set list every tip with its CENTER (x, y), the point at the very end of its FREE "
+    "Find every set. For each set list every tip with its CENTER (x, y), the point at the very end of its FREE "
     "EDGE (ex, ey): the outer end of the nail that sits at the fingertip, i.e. the end pointing the way the finger "
     "extends, and the middle of its CUTICLE BASE (bx, by): the opposite end that sits at the cuticle. The line from "
     "(bx, by) through (x, y) to (ex, ey) is the tip's length axis, cuticle -> fingertip. RULE: for a tip that stands "
