@@ -138,15 +138,24 @@ class ModelAPI:
         return self.fetch(Request(urljoin(self.base_url, endpoint), data=body,
                                   headers={"Content-Type": content_type}), timeout=MODEL_TIMEOUTS[endpoint])
 
-    # 서빙 취소의 접수 결과를 작업 완료 여부로 해석하지 않습니다.
+    # 취소 응답은 진단에만 사용하며 원래 요청의 타임아웃을 유지합니다.
     def cancel(self, request_id):
         url = urljoin(self.base_url, f"requests/{quote(request_id, safe='')}/cancel")
         try:
-            with self.opener.open(Request(url, method="POST"), timeout=CANCEL_TIMEOUT):
-                return
+            with self.opener.open(Request(url, method="POST"), timeout=CANCEL_TIMEOUT) as response:
+                content = response.read(MAX_JSON_BYTES + 1)
+                if response.status != HTTPStatus.OK or len(content) > MAX_JSON_BYTES:
+                    raise invalid_response()
+                result = decode_json(content)
+                if result.get("requestId") != request_id or result.get("status") not in (
+                    "cancelled", "already_finished",
+                ):
+                    raise invalid_response()
         except HTTPError as error:
             with error:
                 LOGGER.warning("서빙 취소 요청이 HTTP %s로 응답했습니다.", error.code)
+        except ModelError:
+            LOGGER.warning("서빙 취소 응답이 계약과 일치하지 않습니다.")
         except (OSError, HTTPException):
             LOGGER.warning("서빙 취소 요청을 전달하지 못했습니다.")
 

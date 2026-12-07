@@ -119,16 +119,47 @@ def test_missing_request_id(handler):
     handler.store.lock_owner.assert_not_called()
 
 
-# 서빙 취소 응답 형식을 가정하지 않고 본문 없는 POST를 사용합니다.
-def test_serving_cancel_does_not_depend_on_response():
+# 서빙의 두 성공 상태와 404에 대해 본문 없는 POST를 한 번만 보냅니다.
+@pytest.mark.parametrize("status", ["cancelled", "already_finished", None])
+def test_serving_cancel_sends_one_empty_post(status, caplog):
     model = ModelAPI("http://model.invalid")
     model.opener = Mock()
-    model.opener.open.side_effect = HTTPError("http://model.invalid", 404, "", None, None)
     request_id = str(uuid4())
+    if status is None:
+        model.opener.open.side_effect = HTTPError("http://model.invalid", 404, "", None, None)
+    else:
+        response = MagicMock(status=200)
+        response.read.return_value = json.dumps({"requestId": request_id, "status": status}).encode()
+        model.opener.open.return_value = response
+        response.__enter__.return_value = response
 
     model.cancel(request_id)
 
+    model.opener.open.assert_called_once()
+    assert ("HTTP 404" in caplog.text) == (status is None)
+    assert "계약과 일치하지 않습니다" not in caplog.text
     request = model.opener.open.call_args.args[0]
     assert (request.get_method(), request.full_url, request.data) == (
         "POST", f"http://model.invalid/requests/{request_id}/cancel", None,
     )
+
+
+# 생성과 단건 수정이 동일한 UUID 필드를 multipart로 보내는지 확인합니다.
+@pytest.mark.parametrize("endpoint", ["generate", "edit"])
+def test_serving_multipart_contains_request_id(endpoint):
+    model = ModelAPI("http://model.invalid")
+    model.download = Mock(return_value=b"png")
+    request_id = str(uuid4())
+    if endpoint == "generate":
+        result = {"results": [{"type": "price_table"}, {"type": "nail_tip"}]}
+        args = ({}, b"png", "image/png")
+    else:
+        result = {"result": {"url": "/result.png"}}
+        args = (b"png", "", "색상 변경")
+    model.fetch = Mock(return_value=("application/json", json.dumps(result).encode()))
+
+    getattr(model, endpoint)(*args, request_id=request_id)
+
+    request = model.fetch.call_args.args[0]
+    assert request.full_url == f"http://model.invalid/{endpoint}"
+    assert f'name="requestId"\r\n\r\n{request_id}\r\n'.encode() in request.data
