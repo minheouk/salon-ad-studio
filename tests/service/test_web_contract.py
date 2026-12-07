@@ -62,6 +62,14 @@ def test_edit_partial_success_keeps_order_and_counts_once(handler):
     _, _, saved, count = handler.store.result.call_args.args
     assert count == 1
     assert saved["results"] == [images[0], result["results"][1]["image"]]
+    assert saved["initial_results"] == result["initial_results"] == images
+    assert saved["edit_turns"] == result["edit_turns"] == [{
+        "common_prompt": "공통",
+        "items": [
+            {"index": 0, "prompt": "", "image": None},
+            {"index": 1, "prompt": "개별", "image": result["results"][1]["image"]},
+        ],
+    }]
 
 
 # 단건 가격표 수정에는 개별 지시만 전달합니다.

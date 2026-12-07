@@ -7,6 +7,8 @@ import struct
 import zlib
 from functools import lru_cache
 
+from src.pipelines.serving.common.price_table import PriceTable, embed_price_table
+
 PLACEHOLDER_SIDE = 1024
 PLACEHOLDER_COLORS = ((236, 72, 153), (59, 130, 246), (16, 185, 129), (245, 158, 11), (139, 92, 246))
 PRICE_TABLE_COLOR = (31, 41, 55)
@@ -29,9 +31,14 @@ def placeholder_png(color: tuple[int, int, int]) -> bytes:
     )
 
 
+def as_price_table(png: bytes) -> bytes:
+    """목업은 글자를 다시 그리지 않으므로 빈 정보만 넣어, /edit에서 가격표인지 알아보게 한다."""
+    return embed_price_table(png, PriceTable(layout={}, clean_photo=b""))
+
+
 def fake_ads(nail_tip_count: int) -> list[dict]:
     """가격표 이미지 1장을 맨 앞에 두고, 그 뒤에 네일 팁 이미지를 붙인다."""
-    price_table = {"type": "price_table", "png": placeholder_png(PRICE_TABLE_COLOR)}
+    price_table = {"type": "price_table", "png": as_price_table(placeholder_png(PRICE_TABLE_COLOR))}
     nail_tips = [
         {"type": "nail_tip", "png": placeholder_png(PLACEHOLDER_COLORS[index % len(PLACEHOLDER_COLORS)])}
         for index in range(nail_tip_count)
@@ -39,9 +46,10 @@ def fake_ads(nail_tip_count: int) -> list[dict]:
     return [price_table, *nail_tips]
 
 
-def fake_edit() -> list[dict]:
+def fake_edit(is_price_table: bool) -> list[dict]:
     """수정한 이미지 1장. 목업은 어떤 이미지를 받아도 같은 흰색 PNG를 돌려준다."""
-    return [{"png": placeholder_png(EDITED_COLOR)}]
+    png = placeholder_png(EDITED_COLOR)
+    return [{"png": as_price_table(png) if is_price_table else png}]
 
 
 def fake_copy(store: dict[str, str]) -> dict:

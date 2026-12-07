@@ -117,10 +117,163 @@ def _median(v):
     return s[len(s) // 2] if len(s) % 2 else (s[len(s) // 2 - 1] + s[len(s) // 2]) / 2
 
 
+# ------------------------------------------------------------------ 팁 가로 위치
+# luna 가 팁 간격을 조금 넓게 잡는 실행이 있어요 (42.png 2번 세트: 실제 0.19 ~ 0.83 -> luna 0.22 ~ 0.88).
+# 오른쪽으로 갈수록 밀려 새끼 팁은 팁 폭의 1/3 이 비켜 잘리고, 진주처럼 연한 팁은 아예 빠졌어요.
+# 그런 실행에서는 위아래 확인이 '믿을 만하게 잰 팁'을 팁 수보다 적게 세요 (5개 중 4개) -> 그때만 가로 위치를 다시 재요.
+# 재는 방법 두 가지를 후보로 만들고, 믿을 만하게 잰 팁 수를 '늘리는' 후보만 써요 (아니면 luna 그대로):
+#   ① 가장 긴 세로 구간: 둥근 팁은 가운데 열이 가장 길어요 (실제 사진에서 잘 맞음, 옆이 곧은 팁은 약함)
+#   ② 좌우 테두리: 줄마다 같은 방향으로 밝기가 바뀌는 두 열(팁 왼쪽 · 오른쪽 테두리)의 가운데 (글리터는 줄마다 달라 상쇄돼요)
+COL_CHECK = True            # 팁 가로 위치도 사진에서 재서 보정 (False = luna 값 그대로)
+COL_SCAN = 0.5              # luna 위치 둘레를 팁 폭의 ±이 비율만큼 훑어요
+COL_STEPS = 21
+COL_LONG = 1.2              # ① 잰 길이가 다른 팁들 가운데 값의 이 배를 넘으면 (테두리 · 가격 글자까지 이어짐) 못 믿어요
+COL_FIT_TOL = 0.25          # 잰 가운데가 팁들의 고른 간격 직선에서 팁 폭의 이 비율 넘게 벗어나면 직선 값을 써요
+COL_FIX_MIN = 0.12          # 가장 많이 옮겨진 팁이 팁 폭의 이 비율을 넘을 때만 바꿔요 (작은 흔들림은 그대로)
+
+
+def _col_center(a, xs, k, w, top, bot):
+    """① k번 팁 둘레를 훑어 (가장 긴 세로 구간이 나오는 열들의 가운데, 그 길이) -> 못 재면 None"""
+    import numpy as np
+    cols = _gap_columns(xs, k, w, a.shape[1])
+    runs = []
+    for dx in np.linspace(-COL_SCAN * w, COL_SCAN * w, COL_STEPS):
+        prof = _tip_profile(a, xs[k] + dx, w, cols)
+        if prof is None:
+            continue
+        on = prof > max(ROW_ON_DIFF, 0.3 * float(np.percentile(prof, 90)))
+        r = _longest_run(on, int(top), int(bot))
+        runs.append((r[1] - r[0] if r else 0, xs[k] + dx))
+    mx = max((n for n, _ in runs), default=0)
+    if mx <= 0:
+        return None
+    good = [c for n, c in runs if n >= mx - 1]
+    return sum(good) / len(good), mx
+
+
+def _run_centers(a, xs, wids, tops, bots):
+    """① 팁마다 가장 긴 세로 구간의 가운데 -> [x 또는 None]"""
+    got = [_col_center(a, xs, k, float(wids[k] or 0) or 0.4 * (bots[k] - tops[k]), tops[k], bots[k])
+           for k in range(len(xs))]
+    lens = [g[1] for g in got if g]
+    med = _median(lens) if lens else 0
+    return [g[0] if g and g[1] <= COL_LONG * med else None for g in got]
+
+
+def _edge_profile(a, top, bot):
+    """줄마다 부호 있는 가로 밝기 기울기의 평균 (팁 가운데 높이 30~70%) -> 열마다 값"""
+    import numpy as np
+    gray = a.mean(axis=2)
+    L = bot - top
+    band = gray[int(top + 0.3 * L):max(int(top + 0.3 * L) + 1, int(top + 0.7 * L))]
+    g = np.zeros(gray.shape[1], np.float32)
+    g[1:-1] = (band[:, 2:] - band[:, :-2]).mean(axis=0) / 2
+    return np.convolve(g, np.ones(3) / 3, mode="same")
+
+
+def _edge_center(g, x, w):
+    """② x 둘레에서 부호가 반대인 두 테두리(폭 0.7 ~ 1.3 팁 폭) 중 가장 뚜렷한 쌍의 가운데 -> x 또는 None"""
+    best = None
+    for left in range(max(1, int(x - w)), min(len(g) - 1, int(x + w))):
+        for right in range(left + int(0.7 * w), min(len(g) - 1, left + int(1.3 * w)) + 1):
+            c = (left + right) / 2
+            if g[left] * g[right] >= 0 or abs(c - x) > (COL_SCAN + 0.1) * w:
+                continue
+            if best is None or abs(g[left] - g[right]) > best[0]:
+                best = (abs(g[left] - g[right]), c)
+    return best[1] if best else None
+
+
+def _edge_centers(a, xs, wids, tops, bots):
+    g = _edge_profile(a, _median(tops), _median(bots))
+    return [_edge_center(g, x, float(wids[k] or 0) or 0.4 * (bots[k] - tops[k])) for k, x in enumerate(xs)]
+
+
+def _line_fit(ks, cs):
+    """고른 간격 직선 c = a + b * k (최소제곱) -> (a, b)"""
+    n = len(ks)
+    mk, mc = sum(ks) / n, sum(cs) / n
+    var = sum((k - mk) ** 2 for k in ks) or 1.0
+    b = sum((k - mk) * (c - mc) for k, c in zip(ks, cs)) / var
+    return mc - b * mk, b
+
+
+def _fit_cols(cs, n, w):
+    """잰 가운데들 -> 고른 간격 직선으로 다듬은 n개 x (잰 값이 직선에서 크게 벗어나거나 없으면 직선 값). 모자라면 None"""
+    ok = [k for k, c in enumerate(cs) if c is not None]
+    if len(ok) < max(ROW_MIN_TIPS, n - 2):
+        return None
+    a, b = _line_fit(ok, [cs[k] for k in ok])
+    line = [a + b * k for k in range(n)]
+    return [cs[k] if cs[k] is not None and abs(cs[k] - line[k]) <= COL_FIT_TOL * w else line[k] for k in range(n)]
+
+
+def col_candidates(img, xs, wids, tops, bots):
+    """가로 위치 후보들 (① 가장 긴 세로 구간, ② 좌우 테두리) -> [x 목록]"""
+    import numpy as np
+    a = np.asarray(img.convert("RGB")).astype(np.int16)
+    w = _median([float(v or 0) for v in wids]) or 0.4 * _median([b - t for t, b in zip(tops, bots)])
+    cands = [_fit_cols(f(a, xs, wids, tops, bots), len(xs), w) for f in (_run_centers, _edge_centers)]
+    W = img.size[0]
+    return [c for c in cands if c and min(c) >= 0.3 * w and max(c) <= W - 0.3 * w
+            and max(abs(n - x) for n, x in zip(c, xs)) > COL_FIX_MIN * w]
+
+
+def _moved_hints(h, xs, new):
+    h2 = dict(h)
+    sh = lambda q, k: None if q is None else (q[0] + new[k] - xs[k], q[1])
+    for key in ("pts", "ends", "bases"):
+        h2[key] = [sh(p, k) for k, p in enumerate(h[key])]
+    h2["cols_fixed"] = (list(xs), list(new))
+    return h2
+
+
+def check_cols(img, h):
+    """luna 팁 가로 위치 확인 -> (hints(보정했으면 새 dict), 설명 또는 None).
+    믿을 만하게 잰 팁이 팁 수보다 적을 때만 후보를 만들고, 그 수를 가장 많이 늘리는 후보만 써요."""
+    rv = _row_values(img, h) if COL_CHECK else None
+    if rv is None or len(rv[0]) < ROW_MIN_TIPS + 1:
+        return h, None
+    xs, tops, bots, _ = rv
+    n0 = reliable_tips(img, h)
+    if n0 >= len(xs):
+        return h, None
+    best = None
+    for new in col_candidates(img, xs, h.get("wids") or [0] * len(xs), tops, bots):
+        h2 = _moved_hints(h, xs, new)
+        n1 = reliable_tips(img, h2)
+        if n1 > n0 and (best is None or n1 > best[0]):
+            best = (n1, h2, new)
+    if best is None:
+        return h, None
+    W = img.size[0]
+    return best[1], (f"luna 가로 {[round(float(x) / W, 2) for x in xs]} -> 사진에서 잰 값 "
+                     f"{[round(float(x) / W, 2) for x in best[2]]} (믿을 만하게 잰 팁 {n0}개 -> {best[0]}개)")
+
+
+def reliable_tips(img, h):
+    """세로 범위를 믿을 만하게 잰 팁 수 (위아래 확인과 같은 기준)"""
+    rv = _row_values(img, h)
+    if rv is None:
+        return 0
+    xs, tops, bots, _ = rv
+    m = [r for r in measure_row(img, xs, h.get("wids") or [0] * len(xs), tops, bots) if r]
+    return len(_drop_outliers(m, _median([b - t for t, b in zip(tops, bots)]))) if m else 0
+
+
 def check_row(img, h):
-    """luna 팁 행 위아래 확인 -> (hints(보정했으면 새 dict), 설명 또는 None)."""
+    """luna 팁 행 확인: 가로 위치(가운데 열) 먼저, 그다음 위아래 -> (hints(보정했으면 새 dict), 설명 또는 None)."""
     if not ROW_CHECK:
         return h, None
+    h, col_note = check_cols(img, h)
+    h, note = _check_row_v(img, h)
+    if col_note:
+        note = f"[가로] {col_note}" + (f" / [위아래] {note}" if note else "")
+    return h, note
+
+
+def _check_row_v(img, h):
+    """luna 팁 행 위아래 확인 -> (hints(보정했으면 새 dict), 설명 또는 None)."""
     rv = _row_values(img, h)
     if rv is None:
         return h, None

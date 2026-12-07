@@ -20,7 +20,7 @@ from nailshot.config import FINGER_LABELS_KO, TIP_DIR_KO, UserError
 from nailshot.images import clean_set_photo
 from nailshot.price_sheet import assign_set_prices, price_sheet
 from nailshot.progress import Progress
-from nailshot.prompt_text import character_dir_hints, tip_zone_hints
+from nailshot.prompt_text import character_dir_hints, raised_fingers, tip_3d_zones, tip_zone_hints
 from nailshot.report import RunReport, run_bind, run_unbind
 from nailshot.scenes import list_scenes, scene_path
 from nailshot.sheet import (
@@ -199,10 +199,13 @@ class BannerJob:
         if an is not None and tip_imgs and isinstance(tipset, dict):
             cd = character_dir_hints(tip_imgs, tipset)
             zs = tip_zone_hints(tip_imgs, tipset)        # 손가락별 무늬 구간 (luna 세트 확인에서 잰 값 - 추가 호출 없음)
-            an = dict(an, tip_char_dirs=cd, tip_zones=zs)
+            z3 = tip_3d_zones(tip_imgs, tipset)      # 손가락별 입체(캐릭터 · 3D 장식) 구간 - 엄지 ~ 새끼 어디든
+            an = dict(an, tip_char_dirs=cd, tip_zones=zs, tip_3d_zones=z3)
             for k, h_ in enumerate(cd):
                 if h_:
                     print(f"  [캐릭터 방향] {FINGER_LABELS_KO[k]}: {h_}")
+            hit = raised_fingers(an, range(1, len(tip_imgs) + 1))
+            print(f"  [입체 장식] {', '.join(FINGER_LABELS_KO[k - 1] for k in hit) or '없음'}")
             for k, z_ in enumerate(zs):
                 if z_:
                     print(f"  [무늬 구간] {FINGER_LABELS_KO[k]}: {z_}")
@@ -212,12 +215,31 @@ class BannerJob:
         hid = (an or {}).get("suggested_hand")
         auto = hid in self.hand_by_id
         hand = self.hand_by_id[hid] if auto else self.hands_all[i % len(self.hands_all)]
+        hand = self.thumb_scene(hand, an)
         self.report.item(i, **{"고른 레퍼런스": hand["id"], "레퍼런스 고른 방법": "luna 자동" if auto else "순서대로(인식 실패)"})
         self.put("item_design", S.BannerDesignEvent(
             item=i, design=self.design_out(an), hand_auto=auto,
             hand=S.Hand(id=hand["id"], label=hand["label"], url=hand["url"]),
             hand_reason_ko=(an or {}).get("hand_reason_ko", "") if auto else ""))
         return hand
+
+    def _thumb_shown(self, scene_id):
+        shown = getattr(self.model, "_thumb_shown", None)
+        return bool(shown(scene_id)) if shown else True          # 모르면(가짜 모델 등) 바꾸지 않아요
+
+    def thumb_scene(self, hand, an):
+        """엄지 팁에 입체 장식(비즈 · 큐빅 · 진주 · 참 · 캐릭터)이 있는데 고른 장면에 엄지가 안 보이면, 같은 분위기 폴더에서
+        엄지가 보이는 장면으로 바꿔요 (엄지가 안 보이면 그 장식이 결과 사진에서 빠져요). 같은 분위기에 없으면 그대로
+        (분위기를 바꾸는 판단은 luna 가 장면을 고를 때 [thumb visible] 표시를 보고 해요)."""
+        if not raised_fingers(an, [1]) or self._thumb_shown(hand["id"]):
+            return hand
+        same = [h for h in self.hands_all if h.get("category") == hand.get("category") and h["id"] != hand["id"]
+                and self._thumb_shown(h["id"])]
+        if not same:
+            print(f"  (엄지 입체 장식: '{hand.get('category')}' 분위기에 엄지가 보이는 레퍼런스가 없어서 그대로 써요)")
+            return hand
+        print(f"  (엄지 입체 장식: 엄지가 안 보이는 {hand['id']} 대신 같은 분위기의 {same[0]['id']} 를 써요)")
+        return same[0]
 
     def judge_fingers(self, i, img, tips, info):
         """자동 평가 ③: 결과 사진의 손가락마다 몇 번 팁 디자인인지 -> 전체 정확도.
@@ -251,8 +273,10 @@ class BannerJob:
             on_partial=lambda im, k: self.put("item_partial", S.BannerPartialEvent(
                 item=i, phase="banner", index=k, image=data_url(im, 70, half=True))),
             nail_length=r["length"], nail_shape=r["shape"],
-            tip_images=tip_imgs, set_image=clean_set_photo(d, tipset) if isinstance(tipset, dict) else None)
+            tip_images=tip_imgs, set_image=clean_set_photo(d, tipset) if isinstance(tipset, dict) else None,
+            set_hide=(lambda hide: clean_set_photo(d, tipset, hide)) if isinstance(tipset, dict) else None)
         self.check_cancelled()
+        self.report.add_result_image(i, img)
         data, mime = self.encode_result(img)
         item_usd = info.get("usd")
         with self.lock:

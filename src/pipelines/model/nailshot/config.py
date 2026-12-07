@@ -52,21 +52,23 @@ DEFAULTS = {
     "quality": {"fast": "low", "normal": "medium", "high": "high"},
     "request": {"design_max_size": 1024, "concurrency": 2, "timeout_sec": 240,
                 "partial_images": 2, "canvas_long_side": 1024, "api_output_format": "webp", "look_block": True},
-    "server": {"port": 8000, "hide_cost": False, "result_format": "jpeg", "api_docs": True},
+    "server": {"port": 8002, "hide_cost": False, "result_format": "jpeg", "api_docs": True},
     "debug": {"save_images": True},
     "design_analysis": {"enabled": True, "model": "gpt-5.4-mini", "reasoning_effort": "low",
-                        "crop_reference": True, "reject_if_no_nails": True},
+                        "crop_reference": True, "reject_if_no_nails": True,
+                        "tip_check_size": 768, "tip_chart_height": 480},
     "nail_extend": {"enabled": True, "medium": 0.4, "long": 0.95, "extra_long": 1.5},
     "banner": {"max_designs": 5, "tip_paste": False, "tip_paste_after": True, "tip_guide": False, "guide_inset": True,
-               "guide_model": True, "scene_ref_guide": True,
+               "guide_model": True, "guide_lock_direction": True, "scene_ref_guide": True,
                "guide_quality": "medium", "original_ratio": 70, "natural_level": 50, "guide_natural_level": 100,
-               "guide_finger_crops": True, "scene_tip_images": True, "scene_tip_length": True,
+               "guide_finger_crops": True, "scene_tip_images": True, "scene_ornament_original": True, "guide_ornament_original": True, "scene_hide_hidden": True, "scene_tip_length": True,
                "scene_guide_image": True, "scene_guide_scale": 0.5,
                "auto_check": True, "check_candidates": 1, "check_early_stop": True, "check_retries": 0,
                "check_fix_crop": True, "check_delta_e": 0,
                "guide_original_ratio": 80, "guide_ornament_original_ratio": 70,
                "tip_change_drink": True, "guide_left": "", "guide_right": ""},
-    "sheet": {"enabled": True, "max_sets": 12, "reasoning_effort": "medium", "skip_incomplete": True},
+    "sheet": {"enabled": True, "max_sets": 12, "reasoning_effort": "medium", "skip_incomplete": True,
+              "set_end_margin": 0.8, "set_outside_fade": 1.0, "gap_check": True, "gap_split": 1.6, "gap_clear": 1.3},
 }
 
 
@@ -115,10 +117,20 @@ def _check_openai(s):
         q[k] = _choice("quality", k, q[k], QUALITIES)
 
 
+def _int_in(v, default, lo, hi):
+    """정수 설정값 -> lo~hi 안으로 (읽을 수 없으면 default)"""
+    try:
+        return max(lo, min(hi, int(v)))
+    except (TypeError, ValueError):
+        return default
+
+
 def _check_rest(s):
     d = s["design_analysis"]
     d["model"] = str(d["model"]).strip()
     d["reasoning_effort"] = _choice("design_analysis", "reasoning_effort", d["reasoning_effort"], REASONING, True)
+    d["tip_check_size"] = _int_in(d.get("tip_check_size"), 768, 256, 1024)
+    d["tip_chart_height"] = _int_in(d.get("tip_chart_height"), 480, 200, 768)
     b = s["banner"]
     b["max_designs"] = max(1, min(5, int(b["max_designs"] or 5)))
     sh = s["sheet"]

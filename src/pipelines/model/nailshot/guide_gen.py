@@ -17,8 +17,11 @@ from nailshot.prompt_text import (
     is_pointed,
     original_set_image,
     original_set_text,
+    ornament_3d_text,
+    ornament_guide_source_text,
     ornament_text,
     pointed_text,
+    raised_fingers,
     ornament_original_text,
     rough_soft,
     thumb_soft,
@@ -40,6 +43,15 @@ from nailshot.report import run_note
 from nailshot.scene_guide import PRETURN_ORIG_EN, SCENE_PRETURN, scene_dirs, turn_deg, turn_image
 
 
+LOCK_DIRECTION_EN = (
+    " DIRECTION LOCK: in image 1 every tip, the thumb included, is already laid at full strength in its correct "
+    "direction. Keep each motif exactly where it is along its nail: whatever lies toward the fingertip end in image 1 "
+    "stays at the fingertip end, whatever lies toward the cuticle stays at the cuticle (flower heads, stems, leaves, "
+    "petals, charms and patterns included). Never stand a motif upright for the viewer, never flip it end to end, "
+    "never mirror it - even if a flower then grows sideways or downward. Only refine edges, curvature, light and "
+    "gloss.")
+
+
 class GuideMixin:
     """동그란 사진: 참조용 손(reference)에 팁을 씌워요"""
 
@@ -54,6 +66,10 @@ class GuideMixin:
         except Exception as e:
             print(f"  ! 동그란 참조 사진을 넣지 못했어요: {type(e).__name__}: {e}")
             return out
+
+    def _lock_dir(self):
+        """settings.yaml banner.guide_lock_direction (기본 true): 동그란 사진 네일 그림 방향 고정"""
+        return bool(self.a.settings["banner"].get("guide_lock_direction", True))
 
     def _pick_guide(self, side):
         return getattr(self, "guides", {}).get("left" if side == "left" else "right")
@@ -92,17 +108,35 @@ class GuideMixin:
             prompt = prompt.replace(OUTLINE_FOLLOW_EN, OUTLINE_KEEP_LEN_EN) + TIP_LENGTH_EN
         prompt += side_view_text([geo_p], fingers, tip_names)
         prompt += tip_shape_text(analysis, tips) + pointed_text(analysis, fingers)
-        # 동그란 사진 원본 비율 (settings.yaml guide_original_ratio) + 장식 손가락만 더 높은 비율 (guide_ornament_original_ratio)
-        ratio, boost = guide_finger_ratios(self.a.settings, analysis, fingers)
-        orig = original_set_image(design, max([ratio, *boost.values()]))   # 올린 팁 세트 원본 -> 원본을 보고 다듬어 그려요
+        text, orig = self._guide_original(analysis, fingers, design, gdirs)
         orig_ref = f"image {len(fingers) + 2}" if orig else None
-        if orig:     # 손 전체 비율이 0 이어도 장식 손가락 때문에 원본을 보내면 가장 약한 구간 문장으로 소개해요
-            prompt += original_set_text(len(fingers) + 2, ratio if ratio > 0 else 0.01) + (PRETURN_ORIG_EN if gdirs else "")
-            prompt += ornament_original_text(boost, ratio, orig_ref)
-        prompt += {2: GUIDE_NATURAL_EN, 1: SCENE_NATURAL_MID_EN}.get(g_tier, "")
+        prompt += text + {2: GUIDE_NATURAL_EN, 1: SCENE_NATURAL_MID_EN}.get(g_tier, "")
         prompt += ornament_text(analysis, fingers, tip_names, orig_ref=orig_ref)
         prompt += self._solid_ornament_text(analysis, fingers)
+        prompt += ornament_3d_text(analysis, fingers, solid=False)   # '정확히 복사' 예외: 장식은 모양만 정확히, 입체감은 다시
         return prompt + character_dir_text(analysis, fingers) + zone_text(analysis, fingers), gdirs, orig
+
+    def _guide_original(self, analysis, fingers, design, gdirs):
+        """동그란 사진에 보낼 원본 세트 사진 + 그 소개 문장 -> (문장, 원본 사진 또는 None). 원본은 맨 마지막 이미지.
+        - 보통: 원본 비율 (guide_original_ratio) + 장식 손가락만 더 높은 비율 (guide_ornament_original_ratio)
+        - 방향 고정(guide_lock_direction): 원본 비율은 안 써요 (팁이 위로 선 원본대로 세워 다시 그리면 무늬가 뒤집혀요).
+          단, 입체 장식이 있는 손가락이 있으면 원본을 '장식 모양 전용'으로 보내요 (banner.guide_ornament_original)
+          -> 장식 모양만 [팁 사진 + 원본], 방향 · 위치 · 나머지 디자인은 진하게 붙인 팁 그대로 (장면의 D 와 같은 규칙)"""
+        n_img = len(fingers) + 2
+        if self._lock_dir():
+            hit = raised_fingers(analysis, fingers) if self.a.settings["banner"].get("guide_ornament_original", True) else []
+            orig = original_set_image(design, 1.0) if hit else None
+            if orig:
+                print(f"  (동그란 사진: 입체 장식 손가락 {[FINGERS[k - 1] for k in hit]} - 원본 세트 사진을 장식 모양 전용으로 보냄"
+                      f" = 이미지{n_img})")
+            return LOCK_DIRECTION_EN + (ornament_guide_source_text(analysis, fingers, n_img) if orig else ""), orig
+        ratio, boost = guide_finger_ratios(self.a.settings, analysis, fingers)
+        orig = original_set_image(design, max([ratio, *boost.values()]))   # 올린 팁 세트 원본 -> 원본을 보고 다듬어 그려요
+        if not orig:
+            return "", None
+        # 손 전체 비율이 0 이어도 장식 손가락 때문에 원본을 보내면 가장 약한 구간 문장으로 소개해요
+        return (original_set_text(n_img, ratio if ratio > 0 else 0.01) + (PRETURN_ORIG_EN if gdirs else "")
+                + ornament_original_text(boost, ratio, f"image {n_img}")), orig
 
     @staticmethod
     def _solid_ornament_text(analysis, fingers):
@@ -144,7 +178,9 @@ class GuideMixin:
         """팁을 손톱 자리에 그대로 붙인 그림 (start) + 모델이 실패했을 때 쓸 그림을 만드는 함수 (hard)"""
         lr = POINTED_LEN_RANGE if pointed else None
         soft = None
-        if use_model:
+        if use_model and self._lock_dir():
+            print("  (동그란 사진: 방향 고정 - 팁을 진하게 붙여요. 원본 세트 사진은 입체 장식 모양 전용으로만)")
+        elif use_model:
             ratio, boost = guide_finger_ratios(self.a.settings, analysis, fingers)
             soft = rough_soft(fingers, ratio, boost) if design is not None else thumb_soft(fingers)
             if boost:

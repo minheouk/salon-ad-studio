@@ -17,6 +17,7 @@ from nailshot.nail_ref import (
     nail_ref_sheet,
     snap_nail_ref,
 )
+from nailshot.prompts_image import THUMB_SCENE_EN
 from nailshot.prompts_luna import (
     ANALYSIS_INSTRUCTIONS,
     PRICE_INSTRUCTIONS,
@@ -35,7 +36,14 @@ from nailshot.prompts_luna import (
     TIP_VERIFY_SCHEMA,
     TIPSET_INSTRUCTIONS,
 )
-from nailshot.sheet import SPLIT_MORE_ROUNDS, _price_font, cover_found_sets, new_sets_only
+from nailshot.sheet import (
+    SPLIT_MORE_ROUNDS,
+    _price_font,
+    cover_found_sets,
+    drop_duplicate_sets,
+    new_sets_only,
+    regroup_sets_by_gaps,
+)
 from nailshot.tip_chart import tip_chart
 
 
@@ -147,8 +155,9 @@ class LunaMixin:
             f"of those tips in the same order: " + ", ".join(f"image {i + 2} = crop of tip {n}" for i, n in enumerate(nums))
             + ".")},
             {"type": "input_image", "image_url": "data:image/jpeg;base64," + b64_jpeg(im, 90), "detail": "high"}]
+        side = int(da.get("tip_check_size") or 768)    # settings.yaml design_analysis.tip_check_size (예전 384)
         for c in crops:
-            cc = c.convert("RGB"); cc.thumbnail((384, 384))
+            cc = c.convert("RGB"); cc.thumbnail((side, side))
             content.append({"type": "input_image", "image_url": "data:image/jpeg;base64," + b64_jpeg(cc, 88),
                             "detail": "high"})
         kw = dict(model=da["model"], instructions=TIP_VERIFY_INSTRUCTIONS, max_output_tokens=4000,
@@ -295,6 +304,9 @@ class LunaMixin:
             sets = sets + add
         if rounds:
             print(f"  -> 세트 모두 {len(sets)}개")
+        aspect = img.size[1] / max(1, img.size[0])
+        sets = drop_duplicate_sets(sets, aspect=aspect)      # 같은 줄을 두 세트로 답한 중복 빼기 (비용 0)
+        sets = regroup_sets_by_gaps(sets, aspect=aspect)     # 팁 간격으로 세트 경계 확인 (비용 0)
         if expected_sets and len(sets) != expected_sets:
             raise UserError(422, f"세트를 {len(sets)}개로 인식했지만 프롬프트에 적은 세트 수는 {expected_sets}개예요. "
                             "세트를 잘못 배정하지 않도록 생성을 멈췄습니다. 사진과 세트 수를 확인해 다시 시도해 주세요.",
@@ -362,8 +374,13 @@ class LunaMixin:
                 with self.analysis_lock:
                     self.analysis_pending.pop(key).set()
 
-    def _scene_choice_part(self, instructions, content):
-        """장면 사진 중에서 고르고 음료 색 · 배경까지 (같은 호출)"""
+    def _thumb_shown(self, scene_id):
+        """레퍼런스 장면에 엄지 손톱이 보이는지 (hand_info/nailhand/thumb_visible.json -> ref_hands)"""
+        return any(1 in (h.get("nails") or {}) for h in (self.ref_hands(scene_id) or []))
+
+    def _scene_choice_part(self, instructions, content, tipset=False):
+        """장면 사진 중에서 고르고 음료 색 · 배경까지 (같은 호출).
+        팁 세트면 후보마다 [thumb visible] 표시 + '엄지에 입체 장식이면 엄지 보이는 장면 먼저' 안내 (THUMB_SCENE_EN)"""
         pool = self.scene_hands
         if not self.scene_url:
             return instructions + (" Set hand_index=0 and hand_reason_ko=''. Still fill scene_drink_en, "
@@ -371,16 +388,20 @@ class LunaMixin:
         n = len(pool)
         cats = "; ".join(dict.fromkeys(
             f"{s['category']} ({s['keywords']})" if s["keywords"] else s["category"] for s in pool))
-        labels = ", ".join(f"{i + 1}=[{s['category']}] {s['title']}" for i, s in enumerate(pool))
+        thumb = (lambda s: " [thumb visible]" if self._thumb_shown(s["id"]) else "") if tipset else (lambda s: "")
+        labels = ", ".join(f"{i + 1}=[{s['category']}] {s['title']}{thumb(s)}" for i, s in enumerate(pool))
         content = content + [{"type": "input_text", "text": f"Image 2: the {n} candidate scene photos."},
                              {"type": "input_image", "image_url": self.scene_url, "detail": "high"}]
-        return instructions + SCENE_CHOICE_INSTRUCTIONS.format(n=n, cats=cats, labels=labels), content
+        return (instructions + SCENE_CHOICE_INSTRUCTIONS.format(n=n, cats=cats, labels=labels)
+                + (THUMB_SCENE_EN if tipset else "")), content
 
     @staticmethod
-    def _tip_images_part(instructions, content, tip_images):
-        """팁을 하나씩 (둘레 하얗게) -> 손가락별로 나눠 인식이 잘되게"""
+    def _tip_images_part(instructions, content, tip_images, height=480):
+        """팁을 하나씩 (둘레 하얗게) -> 손가락별로 나눠 인식이 잘되게.
+        height = 팁 높이 px (settings.yaml design_analysis.tip_chart_height, 예전 320). 팁은 원본 해상도에서 자른 것이라
+        낮게 두면 그 해상도를 다시 줄여 버려요"""
         try:
-            ch = tip_chart(tip_images, korean=False, height=320)
+            ch = tip_chart(tip_images, korean=False, height=height)
             ch.thumbnail((2048, 2048))
             content = content + [{"type": "input_text", "text": "Final image: the same tips of the sharp row, cut out one "
                                   "by one in left-to-right order (1 = leftmost ... 5 = rightmost)."},
@@ -396,9 +417,10 @@ class LunaMixin:
                    {"type": "input_image", "image_url": "data:image/jpeg;base64," + b64_jpeg(design, 90),
                     "detail": "high"}]
         instructions = ANALYSIS_INSTRUCTIONS + (TIPSET_INSTRUCTIONS if cfg.get("tipset") else "")
-        instructions, content = self._scene_choice_part(instructions, content)
+        instructions, content = self._scene_choice_part(instructions, content, tipset=bool(cfg.get("tipset")))
         if cfg.get("tipset") and tip_images:
-            instructions, content = self._tip_images_part(instructions, content, tip_images)
+            instructions, content = self._tip_images_part(instructions, content, tip_images,
+                                                          height=int(cfg.get("tip_chart_height") or 480))
         return dict(model=cfg["model"], instructions=instructions, max_output_tokens=4000,
                     input=[{"role": "user", "content": content}],
                     text={"format": {"type": "json_schema", "name": "nail_design", "schema": SCENE_ANALYSIS_SCHEMA,

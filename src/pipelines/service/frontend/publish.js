@@ -1,5 +1,6 @@
 import { createCaption, request } from "./api.js";
 
+const MAX_EXPORT_SELECTION = 13;
 let images = [];
 
 const selection = document.querySelector("#export-dialog");
@@ -61,6 +62,7 @@ function updateCaptionStatus() {
 
 // 문구 생성과 재시도 상태에 따라 편집창과 버튼을 갱신합니다.
 function updateCopyControls() {
+  copyStatus.classList.toggle("is-loading", copyBusy);
   retryCopy.disabled = copyBusy || publishBusy || Date.now() < copyRetryUntil;
   sequence.inert = publishBusy;
   document.querySelector("#back-to-export").disabled = publishBusy;
@@ -129,6 +131,7 @@ function updateSelection() {
   confirmSelection.disabled = !selected.length || !(apiResults?.session_id || apiResults?.previewCopy);
   for (const button of options.querySelectorAll("button")) {
     const order = selected.indexOf(Number(button.dataset.index));
+    button.disabled = order === -1 && selected.length >= MAX_EXPORT_SELECTION;
     button.setAttribute("aria-pressed", String(order !== -1));
     button.querySelector(".selection-order").textContent = order === -1 ? "선택" : `${order + 1}번`;
   }
@@ -137,7 +140,10 @@ function updateSelection() {
 // 내보낼 이미지의 선택 여부를 바꾸고 초안에 반영합니다.
 function selectImage(index) {
   const position = selected.indexOf(index);
-  if (position === -1) selected.push(index);
+  if (position === -1) {
+    if (selected.length >= MAX_EXPORT_SELECTION) return;
+    selected.push(index);
+  }
   else selected.splice(position, 1);
   updateSelection();
   notifyDraftChange();
@@ -161,12 +167,19 @@ function renderOptions() {
   updateSelection();
 }
 
-// 새 결과 목록을 적용하고 유효한 이미지 선택만 유지합니다.
+// 내보내기 목록을 갱신해도 선택한 이미지의 버전과 순서를 유지합니다.
 export function setApiResults(results, resultImages) {
+  const imageIds = selectedImageIds();
   apiResults = results;
   images = resultImages;
-  selected.splice(0, selected.length, ...selected.filter((index) => Number.isInteger(index) && images[index]));
+  restoreSelection(imageIds);
   renderOptions();
+}
+
+// 저장한 이미지 ID를 현재 목록의 위치로 변환합니다.
+function restoreSelection(imageIds) {
+  const indices = [...new Set(imageIds)].map((id) => images.findIndex((image) => image.image_id === id));
+  selected.splice(0, selected.length, ...indices.filter((index) => index !== -1).slice(0, MAX_EXPORT_SELECTION));
 }
 
 // 선택한 이미지의 게시 순서를 바꾸고 문구 상태와 초안을 갱신합니다.
@@ -230,14 +243,16 @@ function openPreview() {
 
 // 현재 게시글 문구와 이미지 선택을 저장용 초안으로 반환합니다.
 export function getPublishDraft() {
-  return { caption: caption.value, captionSource, selected: [...selected] };
+  return { caption: caption.value, captionSource, selectedImageIds: selectedImageIds() };
 }
 
 // 저장한 게시글 문구와 이미지 선택을 미리보기 화면에 복원합니다.
 export function restorePublishDraft(draft) {
   caption.value = draft.caption ?? "";
   captionSource = draft.captionSource ?? "";
-  selected.splice(0, selected.length, ...(draft.selected ?? []));
+  const legacyIds = (draft.selected ?? []).filter(Number.isInteger).map((index) =>
+    apiResults?.results[index]?.image_id).filter(Boolean);
+  restoreSelection(draft.selectedImageIds ?? legacyIds);
   updateSelection();
   updateCopyControls();
 }
@@ -323,7 +338,7 @@ document.querySelector("#save-photos").addEventListener("click", async () => {
   try {
     if (!apiResults) throw new Error("입력 화면에서 이미지를 다시 생성해 주세요.");
     for (const index of selected) {
-      const image = apiResults.results[index];
+      const image = images[index];
       const response = await fetch(image.image_url);
       if (!response.ok) throw new Error("이미지를 내려받지 못했습니다.");
       const url = URL.createObjectURL(await response.blob());

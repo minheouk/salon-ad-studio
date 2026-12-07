@@ -44,8 +44,8 @@
 ```
 
 - 그래픽카드가 필요 없습니다. 모든 AI 처리는 OpenAI API로 합니다.
-- 브라우저(크롬 권장)에서 `http://localhost:8000` 으로 사용합니다. 모델 확인용 화면입니다.
-- **팀 VM에서는 8000 포트를 쓰지 마세요.** 8000은 팀 시연용입니다. 각자 배정된 `800N` 포트로 실행합니다 (4번 참고).
+- 브라우저(크롬 권장)에서 `http://localhost:8002` 으로 사용합니다. 모델 확인용 화면입니다.
+- 기본 포트는 **8002** 입니다 (이재웅 배정 포트). **8000은 팀 시연용이라 쓰지 마세요.** 다른 사람은 각자 배정된 `800N` 포트로 실행합니다 (4번 참고).
 - **비용이 듭니다.** 기본 품질에서 세트 1개(완성 사진 1장)에 약 $0.19, 12세트 사진 1장이면 약 $2.1 입니다 (10번 참고).
 
 > **모델팀 실험용 서버입니다.** `web/banner.html` 화면과 `/api/banner_stream` · `/api/health` · `/api/usage` · `/api/scenes` API는 모델 결과를 확인하는 용도이고, 서비스 화면이나 팀 API가 아닙니다.
@@ -111,7 +111,7 @@ OPENAI_API_KEY=sk-...내 키...
 
 - **처음 한 번**은 레포 맨 위에 `.venv` 폴더(파이썬 환경)를 만들고 필요한 패키지를 설치합니다. 몇 분 걸립니다.
 - 서버가 뜨면 브라우저가 웹 화면을 자동으로 엽니다(`--open`). 안 열리면 창에 나온 `웹 화면: http://localhost:…` 주소를 크롬에서 엽니다.
-- `--port` 를 주지 않았는데 기본 포트(8000)가 이미 쓰이고 있으면, 다음 빈 포트(예: 8001)로 켜고 창에 그 주소를 보여 줍니다. `--port` 를 직접 주면 그 포트만 씁니다.
+- `--port` 를 주지 않았는데 기본 포트(8002)가 이미 쓰이고 있으면, 다음 빈 포트(예: 8003)로 켜고 창에 그 주소를 보여 줍니다. `--port` 를 직접 주면 그 포트만 씁니다.
 - 서버를 끄려면 그 검은 창을 닫습니다.
 
 #### Mac / Linux — 터미널
@@ -127,8 +127,8 @@ python src/pipelines/model/nail_server.py
 
 #### 팀 VM — 내 포트로 실행
 
-기본 포트 `8000` 은 **팀 시연용**이라 VM에서는 쓰지 않습니다 ([VM 가이드](../../../docs/vm_member_guide.md)).
-VM에서는 반드시 `--port` 로 **본인에게 배정된 API 포트(`800N`)** 를 넣어 실행하세요.
+기본 포트는 `8002` 입니다. `8000` 은 **팀 시연용**이라 VM에서는 쓰지 않습니다 ([VM 가이드](../../../docs/vm_member_guide.md)).
+8002가 본인 포트가 아니면 반드시 `--port` 로 **본인에게 배정된 API 포트(`800N`)** 를 넣어 실행하세요.
 
 ```bash
 python src/pipelines/model/nail_server.py --port 800N   # 예: 이재웅 8002, 서정철 8003
@@ -295,10 +295,11 @@ ssh -L 800N:localhost:800N <서버 PC>   # 그다음 내 PC 브라우저에서 h
 |---|---|---|
 | `openai.model` | `gpt-image-2` | 이미지 모델 |
 | `design_analysis.model` | `gpt-6-luna` | 인식 모델 (세트 나누기 · 팁 인식 · 장면 고르기) |
-| `server.port` | `8000` | 웹 주소 포트. 내 PC용 기본값입니다. 팀 VM에서는 `--port 800N` 으로 내 포트를 쓰세요 (8000은 시연용). |
+| `server.port` | `8002` | 웹 주소 포트 (이재웅 배정 포트). 다른 사람은 `--port 800N` 으로 내 포트를 쓰세요 (8000은 시연용). |
 | `banner.max_designs` | `1` | 한 번에 올릴 수 있는 사진 수 |
 | `banner.original_ratio` · `natural_level` | `0` · `0` | 장면 사진: 원본 사진을 따르는 비율 · 자연스럽게 입히는 정도 (0~100) |
 | `banner.guide_original_ratio` · `guide_natural_level` | `40` · `10` | 동그란 사진: 같은 뜻 (0~100) |
+| `banner.guide_ornament_original_ratio` | `70` | 동그란 사진에서 장식(비즈 · 진주 · 큐빅 · 참 · 캐릭터)이 있는 손가락만 쓰는 원본 비율. 장식 없는 손가락은 `guide_original_ratio` 그대로. 67 이상이면 그 손가락만 원본 기준 문장이 붙어요 |
 | `banner.auto_check` | `true` | 장면 결과 자동 검수 (luna 손가락 판정). 결과는 실험 보고서에 들어갑니다. |
 | `sheet.max_sets` | `12` | 사진 1장에서 만드는 최대 장수. 넘는 세트는 뺍니다 (비용 보호). |
 | `sheet.skip_incomplete` | `true` | 가장자리에서 잘린 세트는 뺍니다. |
@@ -370,6 +371,35 @@ src/pipelines/model/hand_info/
 - 비용을 아끼려면: 화면만 볼 때는 `--fake`(무료), 시험할 때는 세트가 적은 사진, `sheet.max_sets` 를 작게 두세요.
 - 가격은 `prices.json`(2026-11-23 확인) 기준입니다. 실제 청구액은 OpenAI 대시보드에서 확인하세요.
 
+#### Langfuse로 실험 결과 공유하기 (`nailshot/tracing.py`)
+
+엑셀 보고서는 각자 PC의 `outputs/` 에만 남고 깃허브에도 올라가지 않습니다. 팀이 같은 화면에서 실험 결과를 보려면 Langfuse를 켭니다.
+서빙 · 서비스에서 돌린 실행도 모델 서버의 `nailshot` 코드를 거치므로 같은 방식으로 기록됩니다.
+
+1. `pip install langfuse` (아직 `requirements.txt` 에는 없습니다. PM 확인 후 추가 예정)
+2. 레포 맨 위 `.env` 에 키를 넣습니다. 키가 없으면 아무것도 보내지 않습니다.
+
+   ```
+   LANGFUSE_PUBLIC_KEY=pk-lf-...
+   LANGFUSE_SECRET_KEY=sk-lf-...
+   LANGFUSE_BASE_URL=https://cloud.langfuse.com      # 팀이 정한 Langfuse 주소
+   LANGFUSE_TRACING_ENVIRONMENT=model                 # 이 서버를 돌리는 팀: model · serving · service
+   ```
+
+3. 서버를 다시 켭니다. 요청이 끝날 때마다 서버 창에 `Langfuse 로 실험 기록 보내는 중` 이 나옵니다.
+   보내기는 백그라운드에서 해서, Langfuse 서버가 느리거나 꺼져 있어도 생성 결과 · 인스타 글은 늦어지지 않습니다 (실패하면 서버 창에 `API error`).
+
+| 무엇 | Langfuse에서 |
+|---|---|
+| 업로드 1번 | trace 1개 (`nailshot 실험 <시각>`). 입력 = 실험 보고서 요약 |
+| 세트마다 | 그 아래 span (`세트 n`): 고른 레퍼런스 · 상태 · 결과 사진 |
+| luna · Image-2 호출마다 | generation: 모델 · 토큰 · 비용 · 걸린 시간 |
+| 평가 · 자동 검수 숫자, 총 비용 · 시간 | 점수(Scores). 실행끼리 비교할 때 씁니다 |
+| 인스타 게시물 작성 | 따로 trace 1개: 매장 정보 · 쓴 글 · 비용 |
+
+- 올리는 사진은 **AI가 만든 세트 결과 사진뿐**입니다. 고객이 올린 원본 사진과, 원본 위에 배지를 얹은 가격표는 올리지 않습니다.
+- Langfuse 기록이 실패해도 생성 결과와 엑셀 보고서에는 영향이 없습니다.
+
 ---
 
 ### 11. 폴더 구성
@@ -387,7 +417,7 @@ src/pipelines/model/hand_info/
 | `nailshot/scenes.py` · `paste.py` · `fingers.py` · `geometry.py` · `scene_guide.py` | 장면 사진 · 손가락 정보 · 팁 얹기 · 장면 가이드 그림 |
 | `nailshot/prompts_luna.py` · `prompts_image.py` · `prompt_text.py` | 모델에 보내는 지시문 |
 | `nailshot/config.py` · `cost.py` · `report.py` · `images.py` · `tip_chart.py` · `fake_model.py` | 경로·설정 · 비용 기록 · 실험 보고서 · 이미지 공통 · 팁 미리보기 · 화면 확인용 가짜 모델 |
-| `api_schema.py` | 실험 서버의 API 입력·출력 형식 (팀 API 아님. 팀 API는 시트의 AI-01~03). 서버를 켜고 `http://localhost:8000/docs` 에서 볼 수 있습니다. |
+| `api_schema.py` | 실험 서버의 API 입력·출력 형식 (팀 API 아님. 팀 API는 시트의 AI-01~03). 서버를 켜고 `http://localhost:8002/docs` 에서 볼 수 있습니다. |
 | `hand_info/` | 장면 사진 · 참조 손의 손 정보 JSON |
 | `web/banner.html` | 모델 실험용 웹 화면 (서비스 화면 아님) |
 | `settings.yaml` | 설정 |
@@ -411,5 +441,5 @@ src/pipelines/model/hand_info/
 | 세트를 못 나누고 사진 전체로 1장만 나와요 | 팁이 한 줄에 4~6개씩 보이는 사진인지 확인하세요. 서버 창의 `세트 나누기 … N세트` 줄에서 찾은 개수를 볼 수 있습니다. |
 | `OpenAI 사용량/요금 한도` | OpenAI 결제 한도와 잔액을 확인하세요. |
 | `usage_log.csv 가 엑셀에서 열려 있어…` | 엑셀을 닫으세요. 열려 있으면 기록을 쓰지 못합니다. |
-| 포트 8000 이 이미 사용 중 | `--port` 를 안 주면 서버가 다음 빈 포트를 찾아 창에 보여 줍니다. 직접 정하려면 `--port` 를 쓰세요 (예: `start_server.bat --port 8010`). 팀 VM이면 8000(시연용) 대신 내 포트 `--port 800N` 으로 실행하세요. |
+| 포트 8002 가 이미 사용 중 | `--port` 를 안 주면 서버가 다음 빈 포트를 찾아 창에 보여 줍니다. 직접 정하려면 `--port` 를 쓰세요 (예: `start_server.bat --port 8010`). 팀 VM이면 8000(시연용) 대신 내 포트 `--port 800N` 으로 실행하세요. |
 | `세트를 N개로 인식했지만 프롬프트에 적은 세트 수는 M개예요` | 사진에서 찾은 세트 수와 프롬프트의 `총 M세트` 가 다릅니다. 가격이 엉뚱한 세트에 붙지 않도록 멈춘 것이니, 세트 수를 고치거나 빼고 다시 만드세요. |

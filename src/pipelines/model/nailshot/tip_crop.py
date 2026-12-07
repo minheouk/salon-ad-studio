@@ -639,12 +639,15 @@ class _Cropper:
             print(f"  [팁 다시 확인] {k + 1}번 팁: luna 위치로 다시 자름 점수 {s_old:.2f} -> {s_new:.2f}"
                   + (" (바꿈)" if use else " (그대로)"))
             if use:
+                again[k].info["hi_recut_done"] = True   # luna 가 고친 위치로 자른 팁 (hi_detail 이 원래 위치로 덮지 않게)
                 out[k] = again[k]
 
     # ------------------------------------------------------------------ ④ 원본에서 다시 자르기
     def hi_hints(self, hints, s):
         sc = lambda q: None if q is None else (q[0] * s, q[1] * s)
-        h_hi = {kk: v for kk, v in hints.items() if kk not in ("hi", "hi_scale")}
+        # set_flipped 는 빼요: 원본에서 다시 자른 팁도 바깥 tip_crops 의 _finish_set 이 한 번만 좌우를 되돌려요
+        #   (넣으면 안쪽 tip_crops 에서 한 번, 바깥에서 또 한 번 -> 다시 자른 팁만 디자인이 거울상이 됐어요)
+        h_hi = {kk: v for kk, v in hints.items() if kk not in ("hi", "hi_scale", "set_flipped")}
         h_hi.update(pts=[sc(p) for p in self.pts], ends=[sc(p) for p in self.ends], bases=[sc(p) for p in self.bases],
                     wids=[(w or 0) * s for w in self.wids], refs=self.refs, len=self.L * s, no_luna_len=True,
                     img_scale=s, terr_margin=TIP_HI_TERR_MARGIN)
@@ -691,7 +694,37 @@ class _Cropper:
             print(f"  [원본에서 다시 자르기] {k + 1}번 팁: 직선으로 잘림 -> 원본 {s:.1f}배 해상도 · 창 {g}배로 다시 자름 -> "
                   + ("둥글게 잘림 (바꿈)" if ok_ else "여전히 잘림 (그대로)"))
             if ok_:
+                c.info["hi_recut_done"] = True        # 이미 원본에서 넓게 다시 자른 팁 (hi_detail 이 덮지 않게)
                 out[k] = c
+        return out
+
+
+    # ------------------------------------------------------------------ ⑤ 모든 팁을 원본 해상도로
+    def hi_detail(self, out, hints, max_tips):
+        """팁 하나씩 사진을 보통 크기 세트 사진(1024)이 아니라 올린 원본(고해상도 세트 사진)에서 같은 자리로 다시 잘라요.
+        작은 팁은 512px 로 키워서 쓰는데, 줄인 사진에서 키우면 큐빅 · 가는 선 · 글자가 뭉개져요 -> 원본 픽셀을 그대로 써요.
+        다시 자른 팁이 직선으로 잘렸거나 점수가 TIP_HI_DETAIL_TOL 넘게 낮으면 그 팁은 원래 것을 써요 (out 을 바로 고쳐요).
+        hi_recut_done 표시가 있는 팁(원본에서 넓게 다시 잘랐거나 luna 가 위치를 고친 팁)은 건드리지 않아요"""
+        hi = (hints or {}).get("hi")
+        s = float((hints or {}).get("hi_scale") or 1.0)
+        if not TIP_HI_DETAIL or hi is None or s < TIP_HI_DETAIL_MIN_SCALE:
+            return out
+        try:
+            again = tip_crops(hi, self.hi_hints(hints, s), max_tips, template=False)
+        except Exception as e:
+            print(f"  ! 원본 해상도로 다시 자르기 실패 - 보통 크기로 자른 팁을 써요: {type(e).__name__}: {e}")
+            return out
+        if len(again) != len(out):
+            return out
+        used = []
+        for k, (old, new) in enumerate(zip(out, again)):
+            s_old, s_new = old.info.get("tip_score", 0), new.info.get("tip_score", 0)
+            if old.info.get("hi_recut_done") or tip_cut_straight(new) or s_new < s_old - TIP_HI_DETAIL_TOL:
+                continue
+            out[k] = new
+            used.append(k + 1)
+        print(f"  [원본 해상도] 팁 {len(used)}/{len(out)}개를 원본 {s:.1f}배 해상도로 다시 잘라 써요"
+              + (f" ({', '.join(map(str, used))}번)" if used else ""))
         return out
 
 
@@ -735,6 +768,7 @@ def tip_crops(img, hints, max_tips=5, verify=None, template=True, measure=None):
         c.verify_fix(out, hints, verify, max_tips)
     c.decor_recut(out)          # 손톱 밖으로 튀어나온 장식이 있는 팁만 장식까지 넓게 다시
     out = c.hi_recut(out, hints, max_tips, template)
+    out = c.hi_detail(out, hints, max_tips)
     return _finish_set(out, c, hints, template, measure)
 
 
@@ -835,6 +869,13 @@ def point_tips_up(tips):
 
 
 TIP_HI_RECUT = True           # (다시 켬 · 측정만) 직선으로 잘린 팁은 원본에서 넓게 다시 잘라요 - 배경은 지우지 않아요 | 원래: 직선으로 잘린 팁은 올린 원본(고해상도)에서 그 팁만 다시 잘라요
+
+TIP_HI_DETAIL = True          # 모든 팁을 올린 원본(고해상도)에서 같은 자리로 다시 잘라 써요 (디자인 인식 · 생성에 원본 픽셀을 그대로)
+                              #   False = 예전처럼 보통 크기 세트 사진(1024)에서 자른 팁을 키워서 써요
+
+TIP_HI_DETAIL_MIN_SCALE = 1.2 # 원본이 세트 사진보다 이 배 이상 클 때만 (원본이 작으면 다시 잘라도 얻는 게 없어요)
+
+TIP_HI_DETAIL_TOL = 0.05      # 원본에서 자른 팁 점수가 원래 점수보다 이만큼 넘게 낮으면 원래 팁을 써요
 
 TIP_HI_GROWS = (1.3, 1.6)     # 원본에서 다시 자를 때 자르는 범위 배율 - 차례로 넓혀 봐요 (팁이 창 밖으로 나가 직선으로 잘리지 않게)
 

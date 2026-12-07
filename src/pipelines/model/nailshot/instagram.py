@@ -6,6 +6,8 @@ import json
 import time
 from datetime import datetime, timedelta, timezone
 
+from nailshot.tracing import share_post
+
 KST = timezone(timedelta(hours=9))
 POST_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["caption", "hashtags"],
                "properties": {"caption": {"type": "string"},
@@ -71,12 +73,15 @@ def fake_post(n_images, profile, now):
 
 
 def _record_cost(model, response, text_model, started):
+    """비용 기록 -> 사용량 dict (실패하면 빈 dict)"""
     try:
         usage = model.cost.text_cost(getattr(response, "usage", None), text_model)
         usage["seconds"] = round(time.time() - started, 1)
         model.cost.record_analysis_only(usage, "(인스타 게시물)", label="(최종 이미지 게시물 작성)")
+        return usage
     except Exception as e:
         print(f"  ! 게시물 작성 비용 기록 실패 (게시물은 정상): {type(e).__name__}: {e}")
+        return {}
 
 
 def write_post(model, images, profile, fake=False):
@@ -93,6 +98,8 @@ def write_post(model, images, profile, fake=False):
     started = time.time()
     response = model._responses(kw, da["model"], da.get("reasoning_effort") or "low")
     result = json.loads(response.output_text)
-    _record_cost(model, response, da["model"], started)
-    return {"caption": str(result.get("caption") or "").strip(),
+    usage = _record_cost(model, response, da["model"], started)
+    post = {"caption": str(result.get("caption") or "").strip(),
             "hashtags": clean_hashtags(result.get("hashtags")), "preview": False}
+    share_post(profile, len(images), post, da["model"], usage, usage.get("seconds"))
+    return post

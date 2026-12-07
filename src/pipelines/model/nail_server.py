@@ -2,7 +2,7 @@
 네일샷 AI 모델 실험 서버 (OpenAI 버전) - 네일 팁 세트 사진 -> 장면 사진(nailhand)에 그 디자인을 입힌 결과
 start_server.bat 로 실행하세요. 그래픽카드도, 학습도 필요 없어요.
 
-  http://localhost:8000          모델 실험 화면 (web/banner.html)
+  http://localhost:8002          모델 실험 화면 (web/banner.html)
   POST /api/banner_stream        사진 -> (세트 나누기 · 가격표) -> 세트마다 장면 사진에 입히기 (SSE)
   GET  /api/health · /api/usage · /api/scenes   서버 설정 · 사용량 · 장면 사진 목록
   서버는 이 PC(127.0.0.1)에서만 열려요. 다른 기기에서 쓰려면 SSH 포트 포워딩을 쓰세요.
@@ -56,10 +56,12 @@ def main():
     a.timeout = a.timeout or float(s["request"]["timeout_sec"])
     QUALITY.update({512: s["quality"]["fast"], 640: s["quality"]["normal"], 768: s["quality"]["normal"],
                     1024: s["quality"]["high"]})
+    from nailshot.sheet import configure_sheet
+    configure_sheet(s["sheet"])            # 세트 사진 자르기 · 세트 간격 확인 값 (settings.yaml sheet)
 
     if sys.gettrace() is not None or "debugpy" in sys.modules:   # VS Code 디버그(F5)로 켜면 2~3배 느려요
         print("\n  ! 디버거로 실행 중이에요 - 팁 자르기 등이 2~3배 느려져요. 실사용 · 시연은 디버거 없이 켜세요:\n"
-              "    VS Code: Ctrl+F5 (디버깅 없이 실행)  /  터미널: python src/pipelines/model/nail_server.py --port 8000"
+              "    VS Code: Ctrl+F5 (디버깅 없이 실행)  /  터미널: python src/pipelines/model/nail_server.py --port 8002"
               "  /  Windows: start_server.bat\n")
     import uvicorn
     from nailshot.app import build_app

@@ -1,6 +1,6 @@
 """
 네일샷 모델 실험 서버(nail_server.py)의 입력·출력 형식.
-서버를 켜면 http://localhost:8000/docs 에서 같은 내용을 볼 수 있어요.
+서버를 켜면 http://localhost:8002/docs 에서 같은 내용을 볼 수 있어요.
 
 이 형식은 모델팀 실험용이에요. 팀 API 가 아니에요.
 팀 API 는 구글 시트 명세의 AI-01(/generate) · AI-02(/edit) · AI-03(/copy) 이고, 서빙팀이 구현해요
@@ -123,7 +123,7 @@ class BannerSetItem(BaseModel):
     label: str = Field(..., description="예: '1번 사진 · 3세트 · 핑크 리본'")
     thumb: str = Field(..., description="잘라낸 세트 사진 (data URL)")
     is_set: bool = Field(True, description="true = 세트를 잘라낸 사진, false = 세트를 못 찾아 사진 전체")
-    tip_images: List[str] = Field(default_factory=list)
+    tip_images: List[str] = Field(default_factory=list, description="생성에 사용한 개별 네일 팁 이미지 (data URL). 다른 장면 추천에서 원본 모양을 유지하는 데 사용")
     tips_chart: Optional[str] = Field(None, description="팁을 하나씩 나눈 손가락 배정표 (왼쪽부터 엄지·검지·중지·약지·새끼, data URL). 못 나누면 null")
 
 

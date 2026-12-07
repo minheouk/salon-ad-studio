@@ -2,11 +2,12 @@
 
 from email.message import Message
 from io import BytesIO
-from urllib.error import HTTPError
+from unittest.mock import Mock
+from urllib.error import HTTPError, URLError
 
 import pytest
 
-from src.pipelines.service.backend.model_api import response_error
+from src.pipelines.service.backend.model_api import ModelAPI, ModelError, response_error
 
 
 # HTTP 응답과 같은 헤더 및 본문을 가진 오류를 만듭니다.
@@ -41,3 +42,31 @@ def test_timeout_mapping():
     error = response_error(make_error(504, b'{"error":{"code":"TIMEOUT","message":"Timed out"}}'))
 
     assert (error.status, error.code, error.field) == (504, "GENERATION_TIMEOUT", None)
+
+
+# 엔드포인트별 응답 대기와 별도의 PNG 다운로드 한도를 확인합니다.
+@pytest.mark.parametrize(("endpoint", "timeout"), [("generate", 900), ("edit", 360), ("copy", 180), ("download", 70)])
+@pytest.mark.parametrize("failure", ["serving", "socket", "wrapped_socket"])
+def test_model_request_timeout(endpoint, timeout, failure):
+    model = ModelAPI("http://model.invalid")
+    errors = {
+        "serving": make_error(504, b'{"error":{"code":"TIMEOUT"}}'),
+        "socket": TimeoutError(),
+        "wrapped_socket": URLError(TimeoutError()),
+    }
+    model.opener = Mock()
+    model.opener.open.side_effect = errors[failure]
+    calls = {
+        "generate": (model.generate, ({}, b"image", "image/png")),
+        "edit": (model.edit, (b"image", "공통", "")),
+        "copy": (model.copy, ({}, [b"image"])),
+        "download": (model.download, ({"url": "/results/image.png"},)),
+    }
+
+    operation, args = calls[endpoint]
+    with pytest.raises(ModelError) as result:
+        operation(*args)
+
+    assert (result.value.status, result.value.code) == (504, "GENERATION_TIMEOUT")
+    assert model.opener.open.call_count == 1
+    assert model.opener.open.call_args.kwargs["timeout"] == timeout

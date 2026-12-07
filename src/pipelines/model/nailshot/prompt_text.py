@@ -1,4 +1,6 @@
 """프롬프트 조립 도우미 (뾰족한 팁 · 엄지 · 원본 비율 · 자연스러움 레벨)."""
+import re
+
 from nailshot.config import FINGERS
 from nailshot.images import png_bytes
 from nailshot.prompts_image import (
@@ -18,8 +20,13 @@ from nailshot.prompts_image import (
     POINTED_THUMB_EN,
     SCENE_EXACT_EN,
     SCENE_NATURAL_HIGH_EN,
+    ORNAMENT_EXACT_3D_EN,
     SCENE_NATURAL_MID_EN,
     SCENE_OBJ,
+    GUIDE_ORNAMENT_SOURCE_EN,
+    ORNAMENT_AREAS_EN,
+    SCENE_ORNAMENT_SOLID_EN,
+    SCENE_ORNAMENT_SOURCE_EN,
     SCENE_REF_GUIDE_EN,
     SCENE_REF_ORIGINAL_EN,
     SCENE_STRICT_EN,
@@ -292,7 +299,7 @@ def scene_fingers_text(fingers, analysis=None, g=None, o=None):
     보이는 손가락마다 팁 번호를, 빠지는 팁은 luna 설명(tips_en)으로 어떤 디자인인지 짚어 줘요 (구별용, 그리는 데는 안 씀)."""
     names = ", ".join(FINGERS[k - 1] for k in fingers)
     gone = [k for k in range(1, 6) if k not in fingers]
-    tips = [str(t).strip().rstrip(".") for t in ((analysis or {}).get("tips_en") or []) if str(t).strip()]
+    tips = [solid_words(str(t).strip().rstrip(".")) for t in ((analysis or {}).get("tips_en") or []) if str(t).strip()]
     desc = lambda k, n=90: (f" ({tips[k - 1][:n]})" if len(tips) >= 5 and k <= len(tips) else "")
     keep = "; ".join(f"{FINGERS[k - 1]} = tip {k}" + (f" in image {o}" if o else "")
                      + (" (the rightmost tip)" if k == 5 and o else "") + desc(k, 70) for k in fingers)
@@ -408,18 +415,74 @@ def zone_text(analysis, fingers):
     return (ZONE_HEAD_EN + " | ".join(lines) + ZONE_TAIL_EN) if lines else ""
 
 
+def tip_3d_zones(tips, hints):
+    """세트 확인에서 luna 가 잰 팁 배치 중 입체(캐릭터 · 3D 장식) 구간만 -> 손가락마다 [{"fe", "fe_end", "side", "kind"}]
+    (팁 순서 = 엄지 ... 새끼, 손톱 끝 0% ~ 뿌리 100%). 디자인 인식(tip_ornaments)이 놓친 장식을 잡는 두 번째 출처예요."""
+    out = []
+    for items in tip_layout_for(tips, hints):
+        out.append([{"fe": it["fe"], "fe_end": it["fe_end"], "side": it.get("side") or "center", "kind": it["kind"]}
+                    for it in (items or []) if it.get("kind") in ZONE_KINDS_3D])
+    return out
+
+
+ZONE_SAME_ORNAMENT = 0.4    # 디자인 인식 장식과 세트 확인 3D 구간이 짧은 쪽 길이의 이 비율 넘게 겹치면 같은 장식
+
+
+def _overlap(a, b):
+    """두 구간 (시작 %, 끝 %) 이 짧은 쪽 길이 대비 얼마나 겹치는지 (0~1)"""
+    inter = min(a[1], b[1]) - max(a[0], b[0])
+    return max(0.0, inter) / max(1.0, min(a[1] - a[0], b[1] - b[0]))
+
+
+def _pct_range(item, a_key, b_key):
+    a, b = _num(item.get(a_key), 0, 100), _num(item.get(b_key), 0, 100)
+    return tuple(sorted((a, b))) if a is not None and b is not None else None
+
+
+def _analysis_ornaments(analysis, fingers):
+    """① 디자인 인식(tip_ornaments) -> {손가락: [장식]}"""
+    out = {}
+    for item in (analysis or {}).get("tip_ornaments") or []:
+        ok = isinstance(item, dict) and type(item.get("tip")) is int and item["tip"] in fingers
+        detail = item.get("detail") if ok else None
+        if isinstance(detail, str) and detail.strip():
+            out.setdefault(item["tip"], []).append(
+                {"detail": detail.strip()[:140], "raised": item.get("raised") is not False,
+                 "range": _pct_range(item, "start_pct", "end_pct"), "side": item.get("side"), "item": item})
+    return out
+
+
+def _zone_ornament(z, known):
+    """② 세트 확인의 입체 구간 하나 -> 장식 (디자인 인식이 이미 잡은 장식과 겹치면 None)"""
+    rng = _pct_range(z, "fe", "fe_end")
+    if rng and any(o["range"] and _overlap(rng, o["range"]) > ZONE_SAME_ORNAMENT for o in known):
+        return None
+    name = "3D character" if z.get("kind") == "character" else "3D ornament"
+    item = {"start_pct": rng[0] if rng else None, "end_pct": rng[1] if rng else None, "side": z.get("side")}
+    return {"detail": f"{name} (found in the set check)", "raised": True, "range": rng, "side": z.get("side"),
+            "item": item}
+
+
+def ornament_items(analysis, fingers):
+    """손가락마다 장식 목록 -> {손가락: [{"detail", "raised", "range": (시작 %, 끝 %) 또는 None, "side", "item"}]}.
+    출처 둘을 합쳐요: ① 디자인 인식(tip_ornaments, 손가락별 팁 사진) ② 세트 확인 배치(tip_3d_zones)의 입체 구간.
+    ② 에만 있는 입체 구간(①이 놓친 장식)도 그 손가락의 입체 장식으로 넣어요. 엄지 ~ 새끼 어느 손가락이든 같은 규칙.
+    raised 가 없으면(예전 인식 결과) 입체로 봐요 - 평면으로 그려지는 것보다 덜 위험해요."""
+    fingers = set(fingers or ())
+    out = _analysis_ornaments(analysis, fingers)
+    for k, zones in enumerate((analysis or {}).get("tip_3d_zones") or [], 1):
+        for z in (zones or []) if k in fingers else []:
+            o = _zone_ornament(z, out.get(k, []))
+            if o:
+                out.setdefault(k, []).append(o)
+    return out
+
+
 def tip_ornaments(analysis, fingers):
     """장식이 확인된 팁만 손가락 번호로 반환해요 -> {팁 번호: [(설명, 입체 여부, 위치 · 방향 문장), ...]}.
-    raised 가 없으면(예전 인식 결과) 입체로 봐요 - 평면으로 그려지는 것보다 덜 위험해요.
-    위치 · 방향은 luna 가 손가락별로 자른 팁(위 = 손톱 끝)에서 잰 값이에요. 없으면(예전 결과) 빈 문장."""
-    ornaments = {}
-    for item in (analysis or {}).get("tip_ornaments") or []:
-        if isinstance(item, dict) and type(item.get("tip")) is int and item["tip"] in fingers:
-            detail = item.get("detail")
-            if isinstance(detail, str) and detail.strip():
-                ornaments.setdefault(item["tip"], []).append(
-                    (detail.strip()[:140], item.get("raised") is not False, ornament_place_text(item)))
-    return ornaments
+    출처 = ornament_items (디자인 인식 + 세트 확인의 입체 구간). 위치 · 방향은 손톱 끝을 위로 놓고 잰 값 (없으면 빈 문장)."""
+    return {k: [(o["detail"], o["raised"], ornament_place_text(o["item"])) for o in its]
+            for k, its in ornament_items(analysis, fingers).items()}
 
 
 _SIDE_EN = {"left": "on the left side of the nail", "center": "centered across the nail",
@@ -533,6 +596,69 @@ def ornament_text(analysis, fingers, tip_refs, worn_refs=None, orig_ref=None):
             + (ORNAMENT_LOOK_EN if look else "")
             + (ORNAMENT_RAISED_EN if any_raised else "") + (ORNAMENT_PLACE_EN if any_place else "")
             + " Keep them on partially visible nails too.")
+
+
+def raised_fingers(analysis, fingers):
+    """입체(raised) 장식이 있는 손가락 번호들 (정렬). 엄지 ~ 새끼 중 어느 손가락이든, 출처 = ornament_items"""
+    return sorted(k for k, its in ornament_items(analysis, fingers).items() if any(o["raised"] for o in its))
+
+
+def _nails_of(ks):
+    names = [FINGERS[k - 1] for k in ks]
+    who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return f"the {who} nail" + ("s" if len(names) > 1 else "")
+
+
+def ornament_areas_text(analysis, fingers):
+    """입체 장식이 있는 '부분'만 손가락마다 -> 'index finger nail: 39-62% of its length (centered); ...' (없으면 '')"""
+    parts = []
+    for k, its in sorted(ornament_items(analysis, fingers).items()):
+        spots = []
+        for o in its:
+            if not o["raised"]:
+                continue
+            side = {"left": ", left side", "right": ", right side"}.get(o.get("side") or "", "")
+            spots.append(f"{o['range'][0]:.0f}-{o['range'][1]:.0f}%{side}" if o["range"] else "its ornament only")
+        if spots:
+            parts.append(f"{FINGERS[k - 1]} nail: " + ", ".join(dict.fromkeys(spots)))
+    return "; ".join(parts)
+
+
+def ornament_3d_text(analysis, fingers, solid=True):
+    """입체 장식이 있는 부분만: 그 부분 목록 + (solid) 재질별 입체 묘사 + '정확히 복사' 예외 + '나머지는 평면' 규칙."""
+    hit = raised_fingers(analysis, fingers)
+    if not hit:
+        return ""
+    areas = ornament_areas_text(analysis, fingers)
+    return (ORNAMENT_AREAS_EN.format(areas=areas)
+            + (SCENE_ORNAMENT_SOLID_EN if solid else "")
+            + ORNAMENT_EXACT_3D_EN.format(fingers=_nails_of(hit)))
+
+
+def ornament_source_text(analysis, fingers, orig_ref, worn_ref=""):
+    """장면: 입체 장식 부분만 모양 출처 = 팁 사진 + 원본 세트 사진 (동그란 사진은 자리만). orig_ref = 'image 7' 같은 이름."""
+    hit = raised_fingers(analysis, fingers)
+    if not hit or not orig_ref:
+        return ""
+    return SCENE_ORNAMENT_SOURCE_EN.format(o=orig_ref.replace("image ", ""), fingers=_nails_of(hit), worn=worn_ref)
+
+
+def ornament_guide_source_text(analysis, fingers, n_img):
+    """동그란 사진(방향 고정): 입체 장식 부분만 모양 출처 = 팁 사진 + 원본 세트 사진 (이미지 n_img). 장식이 없으면 ''"""
+    hit = raised_fingers(analysis, fingers)
+    return GUIDE_ORNAMENT_SOURCE_EN.format(o=n_img, fingers=_nails_of(hit)) if hit else ""
+
+
+# luna 설명의 '반투명 리본' 같은 말은 '비치는 평면 무늬'로 그려지기 쉬워요 -> 입체 장식 이름 앞에서만 '두꺼운 투명 레진'으로
+_SOFT_ORNAMENT = re.compile(
+    r"\b(?:semi-)?(?:translucent|see-through|sheer|jelly(?:-like)?)\s+((?:[a-z-]+\s+){0,3}?"
+    r"(?:bows?|ribbons?|charms?|characters?|figures?|hearts?|stars?|beads?|pearls?|stones?|rhinestones?|crystals?|"
+    r"gems?|ornaments?|pieces?))\b", re.IGNORECASE)
+
+
+def solid_words(text):
+    """입체 장식을 '반투명'으로 적은 부분만 '두꺼운 투명 3D 레진'으로 바꿔요 (바탕 색 'sheer pink base' 등은 그대로)."""
+    return _SOFT_ORNAMENT.sub(lambda m: "thick clear 3D resin " + m.group(1), text or "")
 
 
 def character_dir_text(analysis, fingers):
