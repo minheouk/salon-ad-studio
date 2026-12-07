@@ -48,12 +48,6 @@ request:
   # --- 질감 ---
   look_block: true        # 손톱이 붙인 스티커처럼 안 보이게 빛 방향 · 큐티클 그림자 · 곡면 하이라이트를 프롬프트에 지시 (끄면 false)
 
-server:
-  port: 8002          # 웹 주소 http://localhost:8002
-  hide_cost: false    # true 면 웹 화면에서 비용 숨김 (서버 창 · logs/nailshot_usage_log.csv 기록은 그대로)
-  result_format: jpeg # 웹 화면으로 보내는 결과 형식 jpeg(빠름, 고품질 95) | png(무손실, 파일 큼)
-  api_docs: true      # true 면 http://localhost:8002/docs 에서 API 명세(입력/출력 형식)를 보고 바로 시험해 볼 수 있어요
-
 design_analysis:
   # 1단계: 사용자가 올린 아무 사진(인스타 캡처, 손 사진 등)에서 네일 디자인을 먼저 인식해요.
   #   -> 디자인 설명(색/무늬/장식/마감)을 만들고, 손톱이 잘 보이는 부분만 잘라 2단계(이미지 생성)에 넘겨요.
@@ -84,7 +78,7 @@ nail_extend:
   extra_long: 1.5
 
 banner:
-  # 모델 실험 화면(http://localhost:8002 = web/banner.html): 네일 팁 세트 사진 -> 세트마다
+  # 모델 실험 화면(http://localhost:8000 = web/banner.html): 네일 팁 세트 사진 -> 세트마다
   #   ① 인식 모델(luna)이 디자인 인식 + 장면 사진(nailhand) 고르기  ② 이미지 모델이 그 장면의 손톱 · 음료 색 · 배경을 바꿔요 (= 완성품)
   #   장면 사진: data/nailshot/nailhand/<분위기(키워드,키워드)>/<사진>. 폴더 이름이 고르는 기준이에요
   max_designs: 1             # 한 번에 올릴 수 있는 사진 수 (1~5). 지금은 1장만

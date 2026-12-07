@@ -1,21 +1,11 @@
-"""
-네일샷 모델 실험 서버(nail_server.py)의 입력·출력 형식.
-서버를 켜면 http://localhost:8002/docs 에서 같은 내용을 볼 수 있어요.
-
-이 형식은 모델팀 실험용이에요. 팀 API 가 아니에요.
-팀 API 는 구글 시트 명세의 AI-01(/generate) · AI-02(/edit) · AI-03(/copy) 이고, 서빙팀이 구현해요
-(src/pipelines/serving/). 시트와 이 파일이 다르면 시트가 기준이에요.
-"""
+"""네일샷 모델이 내보내는 진행 이벤트 형식과 품질 단계.
+banner.BannerJob 이 이 형식으로 이벤트를 만들고, 서빙 API(src/pipelines/serving/)가 QUALITY_TO_LEVEL 을 써요.
+팀 API 는 구글 시트 명세의 AI-01(/generate) · AI-02(/edit) · AI-03(/copy) 이고, 서빙팀이 구현해요."""
 from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-API_VERSION = "2.0"
-Quality = Literal["fast", "normal", "high"]
 QUALITY_TO_LEVEL = {"fast": 512, "normal": 768, "high": 1024}     # 서버 내부 품질 단계 (settings.yaml quality.*)
-Effort = Literal["", "none", "minimal", "low", "medium", "high", "xhigh", "max"]     # "" = settings.yaml 값
-NailLength = Literal["auto", "keep", "medium", "long", "extra_long"]    # auto = 인식 결과대로, keep = 손 사진 원래 길이
-NailShape = Literal["auto", "almond", "oval", "round", "square", "squoval", "coffin", "stiletto"]
 
 ErrorCode = Literal[
     "INVALID_REQUEST",      # 422 필수 항목 누락/형식 오류
@@ -36,47 +26,10 @@ ErrorCode = Literal[
 
 
 # ------------------------------------------------------------------ 공통
-class ErrorResponse(BaseModel):
-    detail: str = Field(..., description="사용자에게 그대로 보여 줄 한국어 메시지", examples=["디자인 사진은 10MB 이하로 올려 주세요"])
-    code: ErrorCode = Field(..., description="프로그램이 분기할 때 쓰는 오류 코드")
-    errors: Optional[List[dict]] = Field(None, description="INVALID_REQUEST 일 때만: 어떤 항목이 틀렸는지")
-
-
 class CostTotals(BaseModel):
     count: int = Field(..., description="만든 결과 수 (인식만 한 것은 제외)")
     usd: float = Field(..., description="달러 (인식 + 생성 합계)")
     krw: Optional[int] = Field(None, description="원화 대략값 (prices.json usd_krw 기준). 환율 미설정 시 null")
-
-
-# ------------------------------------------------------------------ GET /api/health
-class HealthResponse(BaseModel):
-    ok: bool = True
-    api_version: str = Field(API_VERSION)
-    model: str = Field(..., description="이미지 생성 모델 (예: gpt-image-2). --fake 모드면 'fake'")
-    complexity: Optional[Literal["low", "medium", "high"]] = Field(None, description="구상 강도. null = 모델 기본값")
-    analysis_model: Optional[str] = Field(None, description="디자인 인식 모델. --fake 모드면 null")
-    fake: bool = Field(..., description="true 면 OpenAI 를 부르지 않는 화면 확인 모드")
-    show_cost: bool = Field(..., description="false 면 비용 정보를 응답에 넣지 않음 (server.hide_cost)")
-    qualities: List[Quality] = Field(default_factory=lambda: ["fast", "normal", "high"])
-    max_designs: int = Field(5, description="한 번에 올릴 수 있는 사진 수 (settings.yaml banner.max_designs)")
-    scene_count: int = Field(0, description="nailhand 폴더의 장면 사진 수")
-    max_sets: int = Field(12, description="세트 나누기(split_sets=on)로 한 번에 만드는 최대 장수 (settings.yaml sheet.max_sets)")
-    analysis_effort: str = Field("", description="settings.yaml design_analysis.reasoning_effort (빈 값으로 보내면 이 값)")
-
-
-# ------------------------------------------------------------------ GET /api/usage
-class UsageResponse(BaseModel):
-    today: CostTotals
-    total: CostTotals
-    usd_krw: Optional[float] = Field(None, description="원화 환산 환율")
-    model: str
-    complexity: Optional[str] = None
-
-
-class InstagramPostResponse(BaseModel):
-    caption: str
-    hashtags: List[str]
-    preview: bool = False
 
 
 class Hand(BaseModel):
@@ -104,13 +57,7 @@ class DesignInfo(BaseModel):
     fingers_ko: str = Field("", description="팁 세트일 때 손가락 배정 (예: '엄지=1번 · 검지=2번 ...'). 팁 번호는 줄의 왼쪽부터")
 
 
-# ------------------------------------------------------------------ 생성 결과
-
-
-# ------------------------------------------------------------------ SSE 이벤트 (POST /api/generate_stream)
-
-
-# ------------------------------------------------------------------ 배너 (POST /api/banner_stream, SSE)
+# ------------------------------------------------------------------ 배너 진행 이벤트 (BannerJob.q)
 #  사진 -> (세트 나누기) -> 결과마다: 디자인 인식 + 장면 사진 고르기 -> 장면 사진에 입히기 (= 완성품)
 #  결과 이벤트에는 item(0부터)이 붙어요. 결과끼리는 동시에 진행돼서 이벤트가 섞여 와요.
 #  전체 진행률은 progress 이벤트(BannerProgressEvent) 하나만 보면 돼요.
@@ -123,8 +70,8 @@ class BannerSetItem(BaseModel):
     label: str = Field(..., description="예: '1번 사진 · 3세트 · 핑크 리본'")
     thumb: str = Field(..., description="잘라낸 세트 사진 (data URL)")
     is_set: bool = Field(True, description="true = 세트를 잘라낸 사진, false = 세트를 못 찾아 사진 전체")
-    tip_images: List[str] = Field(default_factory=list, description="생성에 사용한 개별 네일 팁 이미지 (data URL). 다른 장면 추천에서 원본 모양을 유지하는 데 사용")
     tips_chart: Optional[str] = Field(None, description="팁을 하나씩 나눈 손가락 배정표 (왼쪽부터 엄지·검지·중지·약지·새끼, data URL). 못 나누면 null")
+    tip_images: List[str] = Field(default_factory=list, description="생성에 사용한 개별 네일 팁 이미지 (data URL). 다른 장면 추천에서 원본 모양을 유지하는 데 사용")
 
 
 class BannerSetsEvent(BaseModel):

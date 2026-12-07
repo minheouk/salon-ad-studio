@@ -116,5 +116,5 @@ def write_post(model, images, profile, fake=False):
     usage = _record_cost(model, response, da["model"], started)
     post = {"caption": clean_caption(result.get("caption")),
             "hashtags": clean_hashtags(result.get("hashtags")), "preview": False}
-    share_post(profile, len(images), post, da["model"], usage, usage.get("seconds"))
+    share_post(da["model"], usage, usage.get("seconds"))
     return post

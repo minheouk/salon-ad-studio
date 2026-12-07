@@ -6,7 +6,7 @@ import time
 from datetime import datetime
 
 from nailshot.config import REPORT_DIR
-from nailshot.tracing import jpeg_bytes, share_run, tracing_on
+from nailshot.tracing import share_run
 
 
 def seen_tip(seen, finger, want):
@@ -154,7 +154,6 @@ class RunReport:
         self.steps, self.items = [], {}
         self.ev_detect, self.ev_crop, self.ev_finger = [], [], []      # 자동 평가 (luna 심사)
         self.ev_check = []                                             # 자동 검수 (후보 · 다시 그리기마다 손가락별)
-        self.images = {}                                               # 세트 번호 -> 결과 사진 JPEG (Langfuse 공유용)
 
     def add_checks(self, i, rows, **fields):
         with self.lock:
@@ -224,13 +223,6 @@ class RunReport:
                                "입력 토큰": tin, "출력 토큰": tout,
                                "비용(USD)": None if usd is None else round(float(usd), 5),
                                "비용(원)": None if usd is None or not self.krw else round(float(usd) * self.krw, 1)})
-
-    def add_result_image(self, i, img):
-        """세트 결과 사진 (AI 가 만든 것만). Langfuse 키가 있을 때만 모아 둬요."""
-        if tracing_on():
-            data = jpeg_bytes(img)
-            with self.lock:
-                self.images[i + 1] = data
 
     def item(self, i, **fields):
         with self.lock:
@@ -305,7 +297,7 @@ class RunReport:
                                    default=str) + "\n")
             print(f"  실험 보고서 저장: reports/{os.path.basename(path)}")
             self.save_total()
-            share_run(self.id, summary, items, steps, dict(self.images))
+            share_run(self.id, summary, items, steps)
         except Exception as e:
             print(f"  ! 실험 보고서를 저장하지 못했어요: {type(e).__name__}: {e}")
 

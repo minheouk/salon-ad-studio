@@ -288,7 +288,6 @@ class BannerJob:
             tip_images=tip_imgs, set_image=clean_set_photo(d, tipset) if isinstance(tipset, dict) else None,
             set_hide=(lambda hide: clean_set_photo(d, tipset, hide)) if isinstance(tipset, dict) else None)
         self.check_cancelled()
-        self.report.add_result_image(i, img)
         data, mime = self.encode_result(img)
         item_usd = info.get("usd")
         with self.lock:
