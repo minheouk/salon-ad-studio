@@ -19,6 +19,7 @@ LLM 호출 기록(요청, 응답, 토큰, 걸린 시간, 이미지)을 팀 공�
 | 항목 | 받는 곳 |
 |---|---|
 | Docker Desktop | 설치 후 실행 중이어야 합니다 |
+| uv | 5번(Docker 없이 Python으로 실행)에만 필요합니다. `pip install uv` 또는 [설치 안내](https://docs.astral.sh/uv/getting-started/installation/) |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | PM에게 받습니다 |
 | `OPENAI_API_KEY`, `OPENAI_TEXT_MODEL` | `salon-ad-studio`의 `.env`에 있는 팀 값과 같습니다. 모의 요청만 할 때는 필요 없습니다 |
 
@@ -147,6 +148,8 @@ from langfuse import get_client
 get_client().flush()
 ```
 
+> **기록되는 데이터:** 이렇게 붙이면 그 클라이언트의 모든 호출 입력과 출력이 Langfuse Cloud(미국 서버)로 전송됩니다. 서비스에서는 고객이 올린 네일 사진, 매장 이름, 가격도 함께 올라가므로, 실제 서비스에 연동하기 전에 어떤 데이터까지 기록할지 팀에서 먼저 정합니다.
+>
 > 서비스 코드에 실제로 붙이려면 루트 `requirements.txt`에 `langfuse`를 추가해야 합니다. 이 파일은 공용이므로 PM 승인이 필요합니다.
 
 ## 8. 자주 나는 문제
