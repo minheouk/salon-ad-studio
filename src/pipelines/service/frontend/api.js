@@ -18,6 +18,10 @@ export function retryDelay(header) {
 
 // 웹 API를 호출하고 JSON 응답이나 상태 정보를 담은 오류를 반환합니다.
 export async function request(path, method, payload, example) {
+  const tracked = method === "POST" && (path === "/api/ads/generate" || path === "/api/ads/edit");
+  const requestId = tracked ? crypto.randomUUID() : null;
+  if (requestId && payload instanceof FormData) payload.set("request_id", requestId);
+  else if (requestId) payload = { ...payload, request_id: requestId };
   const json = payload && !(payload instanceof FormData);
   const headers = new Headers();
   if (json) headers.set("Content-Type", "application/json");
@@ -37,13 +41,18 @@ export async function request(path, method, payload, example) {
       method, headers, body: json ? JSON.stringify(payload) : payload,
       signal: AbortSignal.timeout(timeout),
     });
+    if (response.ok) {
+      return response.status === 204 || (response.status === 202 && method === "POST"
+        && path.startsWith("/api/ads/requests/") && path.endsWith("/cancel"))
+        ? null : await response.json();
+    }
   } catch (cause) {
     if (cause.name !== "TimeoutError") throw cause;
+    if (requestId) void request(`/api/ads/requests/${requestId}/cancel`, "POST").catch(() => {});
     throw Object.assign(new Error("요청 시간이 초과됐습니다. 다시 시도해 주세요."), {
       status: 504, code: modelBudget ? "GENERATION_TIMEOUT" : undefined,
     });
   }
-  if (response.ok) return response.status === 204 ? null : response.json();
 
   const data = await response.json().catch(() => null);
   const error = new Error(data?.error?.message ?? "웹 서버에 연결하지 못했습니다.");
