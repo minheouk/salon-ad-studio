@@ -121,12 +121,67 @@ def pointed_text(analysis, fingers=None):
     return s + POINTED_THUMB_EN + (THUMB_CHAR_EN if thumb_has_character(analysis) else "")
 
 
+# 팁 모양 판단 두 개 비교: 디자인 인식(nail_shape) vs 세트 확인(set_nail_shape, 팁 자르기 때 luna 가 세트 사진에서 본 모양)
+#   2번 장면: 디자인 인식은 squoval(끝이 평평), 실제 팁은 둥근 타원 -> 프롬프트가 'straight flat free edge' 로 못 박아
+#   각진 손톱이 나왔어요. 두 판단이 다른 갈래면 이름 대신 '각 팁 사진의 끝 모양 그대로' 로 보내요.
+SHAPE_GROUP = {"almond": "round", "oval": "round", "round": "round", "square": "square", "squoval": "square",
+               "coffin": "coffin", "stiletto": "pointed", "pointed": "pointed"}
+
+
+def shape_conflict(analysis):
+    """디자인 인식 모양과 세트 확인 모양이 다른 갈래(둥근 · 각진 · 코핀 · 뾰족)인지. 하나라도 모르면 False."""
+    a = SHAPE_GROUP.get(str((analysis or {}).get("nail_shape") or "").lower())
+    b = SHAPE_GROUP.get(str((analysis or {}).get("set_nail_shape") or "").lower())
+    return bool(a and b and a != b)
+
+
+# 투명 바탕 모순: 디자인 인식(tips_en)이 'No clear part' 라고 썼는데 세트 확인(팁 배치)은 같은 팁을 투명 바탕으로 쟀으면
+#   잰 값을 따라요 (1번 장면: 투명 리본 팁을 '은회색 메탈릭, 투명 없음' 으로 적어 약지가 초록 · 리본이 중지에도 퍼짐)
+CLEAR_MIN_SPAN = 30        # 투명 구간이 손톱 길이의 이 % 이상일 때만 (작은 투명 점 · 테두리는 바탕이 아니에요)
+_CLEAR_WORD = re.compile(r"\b(clear|transparent|see-through|jelly)\b", re.I)
+_NO_CLEAR = re.compile(r"\bno\s+clear\s+(?:part|section|area|base)s?\b[;:,.]?\s*", re.I)
+_BASE_PHRASE = re.compile(r"(?:[\w-]+,?\s+){0,4}base\b", re.I)
+
+
+def measured_clear_tips(tips_en, tips, hints):
+    """-> (고친 tips_en, 고친 팁 번호들(0부터)). 고칠 게 없으면 (원래 목록, [])."""
+    out, fixed = list(tips_en or []), []
+    for k, items in enumerate(tip_layout_for(tips, hints)):
+        if k >= len(out) or not _NO_CLEAR.search(str(out[k])):
+            continue
+        clear = [it for it in (items or []) if _CLEAR_WORD.search(str(it.get("what") or ""))
+                 and it["fe_end"] - it["fe"] >= CLEAR_MIN_SPAN]
+        if not clear:
+            continue
+        span = ", ".join(f"{it['fe']:.0f}-{it['fe_end']:.0f}%" for it in clear)
+        rest = _BASE_PHRASE.sub("clear base", _NO_CLEAR.sub("", str(out[k])).strip(), count=1)
+        out[k] = f"Clear transparent glossy base ({span}, measured on the tip photo); {rest}"
+        fixed.append(k)
+    return out, fixed
+
+
+def reconcile_set_checks(an, tips, hints):
+    """디자인 인식 결과를 세트 확인(잰 값)과 맞춰요 -> (새 analysis, 보고서 칸 dict). 추가 호출 없음."""
+    notes = {}
+    te, fixed = measured_clear_tips(an.get("tips_en"), tips, hints)
+    if fixed:
+        an = dict(an, tips_en=te)
+        notes["투명 바탕 보정(세트 확인 값)"] = ", ".join(FINGERS[k] for k in fixed)
+    set_shape = (hints or {}).get("luna_shape") or (hints or {}).get("shape")
+    if set_shape:
+        an = dict(an, set_nail_shape=set_shape)
+        if shape_conflict(an):
+            notes["팁 모양 판단 다름"] = (f"디자인 인식 {an.get('nail_shape')} / 세트 확인 {set_shape} "
+                                     "-> 모양 이름 대신 팁 사진 끝 모양 그대로")
+    return an, notes
+
+
 def tip_shape_text(analysis, tips):
     """세트 팁의 끝 모양을 모든 손톱에 똑같이 - 프롬프트 문장. 모양을 모르면 ''."""
     if not TIP_SHAPE_LOCK:
         return ""
     s = (analysis or {}).get("nail_shape")         # luna 가 팁 사진을 보고 고른 모양 (프로그램 추정은 부정확해서 안 써요)
-    if s not in TIP_SHAPE_EN:
+    if s not in TIP_SHAPE_EN or shape_conflict(analysis):     # 두 luna 판단이 다르면 모양 이름으로 못 박지 않아요
         return (" FREE-EDGE SHAPE: copy the free-edge outline of each tip image exactly (the same corners, curve or "
                 "point, and the same length) - do not round off, square off, point, file or shorten any nail "
                 "differently from its tip.")
@@ -278,7 +333,8 @@ def scene_ref_text(g, o, side, nat, tip_detail=False):
                   f"{g}).")
         t += " Which finger gets which tip is the same in both."
     elif g:
-        t += f"Image {g} is the only design source."
+        t += (f"Image {g} is the only design source: read each finger's design from THAT SAME finger in image {g} "
+              f"(FINGER MAP and close-ups below), never from where a nail sits in the picture.")
     else:
         t += f"Image {o} is the only design source: tip 1 goes on the thumb ... tip 5 on the little finger."
     return t
@@ -293,7 +349,14 @@ SAME_DESIGN_RULE_EN = (
     "swap or shift designs to avoid a repeat.")
 
 
-def scene_fingers_text(fingers, analysis=None, g=None, o=None):
+def _own_tip(k, g, o, from_guide):
+    """손가락 k 의 디자인을 가리키는 말: 동그란 사진이 기준이면 '동그란 사진 속 그 손가락 손톱', 아니면 팁 번호"""
+    if from_guide and g and not o:
+        return f"{FINGERS[k - 1]} = its own nail in image {g}"
+    return f"{FINGERS[k - 1]} = tip {k}" + (f" in image {o}" if o else "")
+
+
+def scene_fingers_text(fingers, analysis=None, g=None, o=None, from_guide=False):
     """장면에 보이는 손가락 이름 + (안 보이는 손가락이 있으면) 그 손가락 디자인을 쓰지 말라는 문장.
     안 보이는 손가락이 있을 때 Image-2 가 동그란 사진의 '위치'로 맞추다 엄지 디자인을 새끼에 넣는 일이 있어서,
     보이는 손가락마다 팁 번호를, 빠지는 팁은 luna 설명(tips_en)으로 어떤 디자인인지 짚어 줘요 (구별용, 그리는 데는 안 씀)."""
@@ -301,7 +364,7 @@ def scene_fingers_text(fingers, analysis=None, g=None, o=None):
     gone = [k for k in range(1, 6) if k not in fingers]
     tips = [solid_words(str(t).strip().rstrip(".")) for t in ((analysis or {}).get("tips_en") or []) if str(t).strip()]
     desc = lambda k, n=90: (f" ({tips[k - 1][:n]})" if len(tips) >= 5 and k <= len(tips) else "")
-    keep = "; ".join(f"{FINGERS[k - 1]} = tip {k}" + (f" in image {o}" if o else "")
+    keep = "; ".join(_own_tip(k, g, o, from_guide)
                      + (" (the rightmost tip)" if k == 5 and o else "") + desc(k, 70) for k in fingers)
     if not gone:           # 다 보여도 손가락마다 자기 팁 번호 + 짧은 설명으로 짚어 줘요
         return names, f". Each finger's own tip: {keep}"
