@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -18,6 +19,9 @@ def post_instructions(month):
         "당신은 네일샵 인스타그램 콘텐츠 작성자입니다. 최종 선택된 이미지를 모두 보고, 이미지마다 번호가 있는 "
         "감성적인 제목(짧은 영어 제목), 짧은 소개, '추천:' 실제 보이는 컬러·무늬·장식·마감, "
         "'느낌:' 디자인 분위기를 작성하세요. 모든 소개 뒤에는 예약 CTA를 한 번만 두고, "
+        "결과는 일반 텍스트로만 작성하세요. Markdown 서식은 사용하지 마세요. 특히 제목 앞뒤의 ** 또는 *, "
+        "밑줄 서식, 제목용 #, 인라인 코드용 백틱, 코드 블록, 인용문, Markdown 링크를 넣지 마세요. "
+        "예: '1. Olive Martini 🍸'처럼 별표 없이 제목을 씁니다. "
         "'📍 예약 방법 📍' 다음에 희망 날짜와 디자인 캡처본을 보내 달라는 문장을 넣으세요. "
         "제공된 매장명, 인스타그램 ID, 영업시간, 예약 링크만 알맞은 이모지와 함께 정확히 반영하세요. "
         "입력받지 않은 정보, 가격, 할인, 시술 효과, 예약 가능 여부는 만들지 마세요. "
@@ -57,6 +61,17 @@ def clean_hashtags(tags):
     return out
 
 
+def clean_caption(caption):
+    """모델이 서식 기호를 반환해도 게시물 초안에는 일반 텍스트만 남겨요."""
+    text = str(caption or "").strip()
+    text = re.sub(r"(?m)^\s{0,3}#{1,6}\s+", "", text)  # Markdown 제목
+    text = re.sub(r"(?<!\w)(?:\*{1,2}|_{1,2})(?=\S)|(?<=\S)(?:\*{1,2}|_{1,2})(?!\w)", "", text)
+    text = re.sub(r"`{1,3}", "", text)                 # 인라인 코드 / 코드 블록
+    text = re.sub(r"(?m)^\s*>\s?", "", text)          # Markdown 인용문
+    text = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1 (\2)", text)
+    return text
+
+
 def fake_post(n_images, profile, now):
     """--fake: 모델 없이 모양만 같은 게시글"""
     sections = [f"{i}. 💅 이달의 네일 디자인 (Monthly Nail Design)\n"
@@ -94,5 +109,5 @@ def write_post(model, images, profile, fake=False):
     response = model._responses(kw, da["model"], da.get("reasoning_effort") or "low")
     result = json.loads(response.output_text)
     _record_cost(model, response, da["model"], started)
-    return {"caption": str(result.get("caption") or "").strip(),
+    return {"caption": clean_caption(result.get("caption")),
             "hashtags": clean_hashtags(result.get("hashtags")), "preview": False}
