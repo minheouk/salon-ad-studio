@@ -784,7 +784,9 @@ class WebHandler(SimpleHTTPRequestHandler):
                 return action()
         inputs = ad_inputs()
         fields = inputs[0] if isinstance(inputs, tuple) else inputs
-        with self.track_ad_request(owner, fields.pop("request_id", None)) as job:
+        # 업데이트 전 프런트에서 보낸 요청에도 서빙용 UUID를 발급합니다.
+        request_id = fields.pop("request_id") if "request_id" in fields else str(uuid4())
+        with self.track_ad_request(owner, request_id) as job:
             with self.store.db.transaction():
                 self.store.lock_owner(owner)
                 job.check()

@@ -1,4 +1,4 @@
-import { createCaption, request } from "./api.js";
+import { createCaption, request } from "./api.js?v=timeout-cancel";
 
 const MAX_EXPORT_SELECTION = 13;
 let images = [];

@@ -1,4 +1,4 @@
-import { request } from "./api.js";
+import { request } from "./api.js?v=timeout-cancel";
 
 const dialog = document.createElement("dialog");
 dialog.className = "auth-dialog";

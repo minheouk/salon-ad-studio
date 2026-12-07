@@ -1,6 +1,6 @@
-import { request } from "./api.js?v=instagram-error-code";
-import "./app.js?v=compact-menu";
-import { chatTitle as title, dateLabel, deleteChat, listChats, renameChat } from "./chats.js?v=chat-title";
+import { request } from "./api.js?v=timeout-cancel";
+import "./app.js?v=timeout-cancel";
+import { chatTitle as title, dateLabel, deleteChat, listChats, renameChat } from "./chats.js?v=timeout-cancel";
 
 const list = document.querySelector("#chat-list");
 const count = document.querySelector("#chat-count");

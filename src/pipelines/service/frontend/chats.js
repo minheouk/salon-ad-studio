@@ -1,4 +1,4 @@
-import { deleteAdSession, request } from "./api.js";
+import { deleteAdSession, request } from "./api.js?v=timeout-cancel";
 
 // 채팅 ID를 안전하게 인코딩해 상세 API 경로를 만듭니다.
 const chatPath = (id) => `/api/ad-sessions/${encodeURIComponent(id)}`;

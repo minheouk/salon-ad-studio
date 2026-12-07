@@ -108,9 +108,26 @@ def test_batch_timeout_rolls_back_all_images(handler):
     assert (error.status, error.body["code"]) == (504, "GENERATION_TIMEOUT")
 
 
-# 필수 요청 ID 누락은 저장 트랜잭션 시작 전에 거절합니다.
-def test_missing_request_id(handler):
+# 이전 프런트의 생성·수정 요청도 서버에서 발급한 UUID로 처리합니다.
+@pytest.mark.parametrize("endpoint", ["generate", "edit"])
+def test_missing_request_id_uses_server_uuid(handler, endpoint):
+    handler.generation_inputs = lambda: ({}, b"photo", "image/png")
     handler.read_json = lambda: {}
+    model_call = Mock(return_value={"ok": True})
+    setattr(handler, endpoint, lambda inputs: handler.call_ad_model(model_call, inputs, generate=endpoint == "generate"))
+
+    handler.run_ad(f"/api/ads/{endpoint}")
+
+    sent = model_call.call_args.kwargs["request_id"]
+    assert str(UUID(sent)) == sent
+    handler.reply.assert_called_once_with(HTTPStatus.OK, b'{"ok": true}')
+    handler.reply_error.assert_not_called()
+
+
+# 값이 포함된 요청은 형식이 틀리면 저장 트랜잭션 시작 전에 거절합니다.
+@pytest.mark.parametrize("value", ["", "invalid", None])
+def test_invalid_request_id(handler, value):
+    handler.read_json = lambda: {"request_id": value}
 
     handler.run_ad("/api/ads/edit")
 
