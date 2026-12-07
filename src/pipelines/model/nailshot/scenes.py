@@ -55,7 +55,7 @@ REF_POS_FILE = "nail_positions.json"
 
 
 def _parse_box(b):
-    """hand_info JSON 에 저장한 손톱 상자 -> {"corners": ((x, y) x4), "tip_round", "base_round", "persp"} 또는 None.
+    """finger_point_editor.html 이 저장한 손톱 상자 -> {"corners": ((x, y) x4), "tip_round", "base_round", "persp"} 또는 None.
     corners 둘레 순서: 뿌리쪽1, 뿌리쪽2, 끝쪽2, 끝쪽1 (사진 비율 0~1). persp = 끝쪽 폭 / 뿌리쪽 폭 (원근)."""
     import math
     if not isinstance(b, dict):

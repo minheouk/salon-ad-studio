@@ -29,7 +29,55 @@ def guide_paste(guide, tips, fingers, len_range=None, geo=None, soft=None):
     img = Image.open(guide["path"]).convert("RGB")
     if not ok:
         return img
-    return paste_tips(img, geo, [t for _, t in ok], [k for k, _ in ok], len_range=len_range, soft=soft)
+    tl = [clean_tip_base(t) if GUIDE_CLEAN_TIP_BASE else t for _, t in ok]
+    return paste_tips(img, geo, tl, [k for k, _ in ok], len_range=len_range, soft=soft)
+
+
+GUIDE_CLEAN_TIP_BASE = True   # 동그란 사진: 팁 사진 아래쪽(뿌리 쪽)에 남은 세트 사진 배경 · 그림자를 빼고 붙여요
+                              #   (측정만 모드에서는 팁 상자 안을 통째로 붙여서, 뿌리 쪽에 회녹색 초승달 테두리가 생겼어요)
+CLEAN_KEEP_TOP = 0.6          # 팁 상자 위쪽(손톱 끝 쪽) 이 비율은 원래 둥근 모양 그대로 (흰 팁 끝이 배경과 비슷해도 안 깎이게)
+
+
+def clean_tip_base(t):
+    """팁 사진 -> 뿌리 쪽 배경 · 그림자를 뺀 알파(info["paste_alpha"])와 그만큼 줄인 팁 상자(info["tip_box"])를 단 사본.
+    GrabCut: 팁 가운데 = 확실한 팁, 팁 상자 밖 = 배경. 위쪽 CLEAN_KEEP_TOP 은 원래 모양 그대로.
+    이상하면(너무 많이 깎이면) 원래 팁 그대로."""
+    import cv2
+    import numpy as np
+    if not TIP_MEASURE_ONLY:          # 팁 모양 마스크를 쓰는 모드면 이미 배경이 빠져 있어요
+        return t
+    a0, box = tip_alpha(t)
+    if a0 is None:
+        return t
+    try:
+        rgb = np.ascontiguousarray(np.asarray(t.convert("RGB")))
+        h, w = a0.shape
+        x0, y0, x1, y1 = box
+        m = np.full((h, w), cv2.GC_BGD, np.uint8)
+        m[a0 > 0] = cv2.GC_PR_FGD
+        ek = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int((x1 - x0) * 0.45) | 1, int((y1 - y0) * 0.30) | 1))
+        m[cv2.erode((a0 > 0).astype(np.uint8), ek) > 0] = cv2.GC_FGD
+        bgd, fgd = np.zeros((1, 65)), np.zeros((1, 65))
+        cv2.grabCut(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), m, None, bgd, fgd, 5, cv2.GC_INIT_WITH_MASK)
+        fg = ((m == cv2.GC_FGD) | (m == cv2.GC_PR_FGD)).astype(np.uint8)
+        n, lab, st, _ = cv2.connectedComponentsWithStats(fg)
+        if n < 2:
+            return t
+        comp = (lab == 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))).astype(np.uint8)
+        cnt, _ = cv2.findContours(comp, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        mm = np.zeros_like(comp)
+        cv2.fillPoly(mm, [cv2.convexHull(max(cnt, key=cv2.contourArea))], 1)
+        mm = cv2.erode(mm, np.ones((3, 3), np.uint8))
+        mm[:int(y0 + CLEAN_KEEP_TOP * (y1 - y0))] = 1
+        mm = (cv2.GaussianBlur(mm.astype(np.float32), (0, 0), 2.0) > 0.5) & (a0 > 0)
+        rows = np.where(mm.any(1))[0]
+        if not len(rows) or rows[-1] - y0 < 0.75 * (y1 - y0) or mm.sum() < 0.7 * (a0 > 0).sum():
+            return t
+    except cv2.error:
+        return t
+    out = t.copy()
+    out.info = dict(t.info, paste_alpha=mm.astype(np.uint8) * 255, tip_box=(x0, y0, x1, int(rows[-1]) + 1))
+    return out
 
 
 GUIDE_INSET_SIZE = 0.31        # 동그란 삽입 지름 (결과 사진 가로에 대한 비율)
@@ -113,6 +161,9 @@ def tip_alpha(t):
     x1, y1 = min(w, int(round(box[2]))), min(h, int(round(box[3])))
     if x1 - x0 < 2 or y1 - y0 < 2:
         return None, None
+    pa = t.info.get("paste_alpha")           # clean_tip_base 가 뿌리 쪽 배경을 뺀 알파 (동그란 사진)
+    if isinstance(pa, np.ndarray) and pa.shape == (h, w) and pa.any():
+        return pa, (x0, y0, x1, y1)
     mk = t.info.get("tip_mask")              # tip_clean 이 딴 팁 모양이 있으면 그대로 (측정만 모드면 안 써요)
     if not TIP_MEASURE_ONLY and isinstance(mk, np.ndarray) and mk.shape == (h, w) and mk.any():
         return (mk > 127).astype(np.uint8) * 255, (x0, y0, x1, y1)

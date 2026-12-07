@@ -58,6 +58,68 @@ def scene_dirs(geos, fingers, W, H):
     return out
 
 
+HIDE_GREY = (196, 196, 196)     # 장면에 없는 손가락을 지운 자리 색 (동그란 사진 · 원본 세트 사진)
+HIDE_TIP_GROW = 0.8             # 동그란 사진의 팁은 레퍼런스 손톱보다 길어요 -> 손톱 끝 쪽으로 이만큼(손톱 길이 배) 더 덮어요
+
+
+def hide_fingers(img, geo, fingers):
+    """동그란 사진에서 장면(레퍼런스 JSON)에 안 보이는 손가락의 손톱을 회색으로 덮은 복사본.
+    자리 = 동그란 사진 JSON(reference/hand_fingers.json)의 tip · base · w. 장면 모델이 그 디자인을
+    다른 손가락에 옮겨 그리지 않게 해요 (예: 엄지가 없는 장면인데 엄지 캐릭터가 검지에 들어감). 덮을 게 없으면 그대로."""
+    from PIL import Image, ImageDraw, ImageFilter
+    W, H = img.size
+    m = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(m)
+    hit = False
+    for k in fingers:
+        g = (geo or {}).get(k)
+        if not g:
+            continue
+        bx, by = g["base"][0] * W, g["base"][1] * H
+        tx, ty = g["tip"][0] * W, g["tip"][1] * H
+        ln = math.hypot(tx - bx, ty - by)
+        if ln < 2:
+            continue
+        ux, uy = (tx - bx) / ln, (ty - by) / ln
+        wd = max(float(g.get("w") or 0) * W, 0.55 * ln) * 1.35
+        a0, a1 = -0.2 * ln, (1 + HIDE_TIP_GROW) * ln          # 뿌리 조금 뒤 ~ 늘어난 팁 끝
+        steps = 24
+        half = (a1 - a0) / 2
+        cx, cy = bx + ux * (a0 + half), by + uy * (a0 + half)
+        pts = []
+        for i in range(steps * 2):
+            t = math.pi * i / steps
+            a, b = half * math.cos(t), wd / 2 * math.sin(t)
+            pts.append((cx + ux * a - uy * b, cy + uy * a + ux * b))
+        d.polygon(pts, fill=255)
+        hit = True
+    if not hit:
+        return img
+    m = m.filter(ImageFilter.GaussianBlur(max(1.5, W / 400.0)))
+    return Image.composite(Image.new("RGB", (W, H), HIDE_GREY), img.convert("RGB"), m)
+
+
+HIDDEN_REFS_EN = (
+    " GREYED-OUT BLANKS: the {fingers} {verb} not in image 1, so {parts} {verb2} covered with a flat grey blank on "
+    "purpose. A grey blank is not a design - never paint a grey nail and never guess or bring back what was under "
+    "it.{count}")
+
+
+def hidden_refs_text(hidden, worn_ref, orig_ref):
+    """장면 프롬프트: 동그란 사진 · 원본 세트 사진에서 회색으로 지운 손가락 설명. 지운 게 없으면 ''."""
+    if not hidden or not (worn_ref or orig_ref):
+        return ""
+    names = [FINGERS[k - 1] for k in hidden]
+    many = len(names) > 1
+    pron = "their" if many else "its"
+    parts = ([f"{pron} {'nails' if many else 'nail'} in the worn example ({worn_ref})"] if worn_ref else []) +             ([f"{pron} {'tips' if many else 'tip'} in {orig_ref}"] if orig_ref else [])
+    count = (f" The tips in {orig_ref} are still counted from the left WITH the grey blank (tip 1 = thumb ... "
+             "tip 5 = little finger)." if orig_ref else "")
+    return HIDDEN_REFS_EN.format(fingers=(", ".join(names[:-1]) + " and " + names[-1]) if many else names[0],
+                                 verb="are" if many else "is", parts=" and ".join(parts),
+                                 verb2="are" if many or len(parts) > 1 else "is", count=count)
+
+
 def guide_finger_crops(worn, guide_geo, fingers):
     """동그란 사진(참조용 손에 팁 씌운 사진)에서 손가락마다 손톱 부분만 정사각형으로 잘라요.
     자리 = reference/ JSON 으로 읽은 guide['geo'] (사진 비율). -> [(손가락 번호, 사진)] (JSON 에 없는 손가락은 빼요)."""

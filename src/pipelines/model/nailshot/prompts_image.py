@@ -147,6 +147,7 @@ ORIGINAL_SET_EN = (
 
 
 GUIDE_ORIGINAL_RATIO = 0.8    # 동그란 사진: settings.yaml banner.guide_original_ratio 가 없을 때 기본값 (원본 80%)
+GUIDE_ORNAMENT_ORIGINAL_RATIO = 0.7   # 동그란 사진: 장식(비즈 · 진주 · 큐빅 · 참 · 캐릭터) 있는 손가락만 원본 비율 (guide_ornament_original_ratio 기본값)
 # 동그란 사진: 장식(흰 리본 · 참)이 맨 손톱 위에 반투명하게 비친 '젤리 유령'으로 그려지는 일이 있었어요 (43.png 검지)
 GUIDE_ORNAMENT_SOLID_EN = (
     " SOLID ORNAMENTS: {fingers} carry raised ornaments (bows, charms, characters, beads). Draw each ornament as a "
@@ -154,6 +155,70 @@ GUIDE_ORNAMENT_SOLID_EN = (
     "see-through pink), its own highlight and a small contact shadow on the nail - never a faded, translucent, "
     "jelly-like or flat ghost of it, even where the rough paste in image 1 looks pale or blurry there. Its print "
     "(e.g. leopard spots on a bow) stays on the ornament itself; the rest of the nail keeps the tip's own pattern.")
+
+
+# 장면 · 동그란 사진: 입체 장식(비즈 · 큐빅 · 진주 · 참 · 캐릭터)이 손톱에 그린 무늬처럼 평면으로 나오던 문제 (43.png)
+#   - 장면 프롬프트에는 SOLID 문장이 없었고, '정확히 복사(EXACT COPY)' 지시가 위에서 찍은 평면 팁 사진을 질감처럼 옮기게 했어요
+# 입체 장식이 있는 '부분'만 (엄지 ~ 새끼 어느 손가락이든): 손톱 전체가 아니라 그 구간만 입체, 나머지는 평면 그대로
+ORNAMENT_AREAS_EN = (
+    " 3D ORNAMENT AREAS (measured with the free edge up: 0% = free edge, 100% = cuticle): {areas}. Only these areas "
+    "hold raised ornaments. The rest of those nails and every other nail stay flat polish exactly as in their tip "
+    "images - never raise, add or move an ornament anywhere else.")
+
+SCENE_ORNAMENT_SOLID_EN = (
+    " SOLID 3D ORNAMENTS: each ornament in those areas is a real object glued ON TOP of the nail, not part of the "
+    "polish: rhinestones and crystals are faceted stones with sharp sparkle points and darker facets in a thin metal "
+    "setting; pearls and beads are round balls with a bright highlight and a shadow underneath; charms, bows, "
+    "characters and sculpted shapes have visible thickness and side walls; clear or jelly pieces stay see-through but "
+    "thick, with a bright rim highlight and refraction at their edges. Every ornament catches this photo's light and "
+    "casts a small contact shadow on the nail. Never paint, print, outline or flatten an ornament into the polish, "
+    "and never draw it as a faded, jelly-like ghost.")
+
+ORNAMENT_EXACT_3D_EN = (
+    " 3D EXCEPTION TO EXACT COPY ({fingers}, ornament areas only): the tip images are flat photos taken from above, "
+    "so for these raised ornaments 'exact' means the exact shape, count, size, color and position - NOT their flat look. Re-draw each "
+    "ornament's volume, highlights and shadow in this photo's light and perspective. Everything else on the nails "
+    "(base color, patterns, glitter, letters) is still copied exactly.")
+
+# 장면: 입체 장식 부분만 모양 출처를 [그 손가락 팁 사진 + 원본 세트 사진] 으로 (동그란 사진은 자리만)
+#   동그란 사진은 모델이 한 번 다시 그린 그림이라 장식이 납작해져 있어요 - 그걸 따라 그리면 평면이 돼요
+SCENE_ORNAMENT_SOURCE_EN = (
+    " 3D ORNAMENT SOURCE: image {o} is the original tip-set photo (tips from the left = thumb, index, middle, ring, "
+    "little finger). For the raised ornaments ONLY (beads, rhinestones, pearls, charms, characters) in the 3D ORNAMENT "
+    "AREAS of {fingers}, take "
+    "each ornament's shape, size, count, color and stones only from that finger's own tip image and the same tip in "
+    "image {o}. For these ornaments, use the worn example{worn} only to see where the nail sits - never copy an "
+    "ornament's shape, size or flat look from it. Everything else on every nail (base color, patterns, glitter, nail direction "
+    "and length) follows the rules above as before, and image {o} is not used for it. Image {o} shows the tips "
+    "standing upright: never use it for which way an ornament lies on its nail - placement and direction come from "
+    "the tip images and the PLACEMENT values.")
+
+# 동그란 사진(방향 고정): 입체 장식 부분만 모양 출처 = [그 손가락 팁 사진 + 원본 세트 사진]. 방향 · 위치 · 나머지는 붙인 팁 그대로
+GUIDE_ORNAMENT_SOURCE_EN = (
+    " 3D ORNAMENT SOURCE: image {o} is the original tip-set photo (tips from the left = thumb, index, middle, ring, "
+    "little finger), sharper than the pasted tips. For the raised ornaments ONLY (beads, rhinestones, pearls, charms, "
+    "characters) in the 3D ORNAMENT AREAS of {fingers}, take each ornament's shape, size, count, color and stones from "
+    "that finger's tip image and the same tip in image {o} - if a pasted tip in image 1 shows that ornament blurred, "
+    "cut off or missing, rebuild it from image {o}. The tips in image {o} stand upright and are not turned like the "
+    "hand: never take any direction, nail outline, length or other part of the design from image {o}. Where each "
+    "ornament sits and which way it lies, and everything else on every nail, stay exactly as pasted in image 1 "
+    "(DIRECTION LOCK).")
+
+# 장면 고르기: 엄지에 입체 장식이 있으면 엄지가 보이는 장면을 먼저 (엄지가 안 보이면 그 장식이 결과에서 빠져요)
+THUMB_SCENE_EN = (
+    " THUMB ORNAMENT: candidates marked [thumb visible] show the thumb nail; all others hide it. If the THUMB tip "
+    "(tip 1) carries a raised 3D charm, character, bow, pearl or gem cluster, prefer a [thumb visible] candidate whose "
+    "mood still fits the design - with a hidden thumb that ornament would be missing from the photo.")
+
+
+ORNAMENT_ORIGINAL_EN = (
+    " ORNAMENT FINGERS FOLLOW THE ORIGINAL PHOTO: {fingers} carry beads, pearls, rhinestones, charms or a raised "
+    "character. For these fingers ONLY, take the whole design - base color, pattern and every ornament with its exact "
+    "shape, size, count, color and position from cuticle to free edge - from that tip in the original photo "
+    "({ref}, counted from the left: 1 thumb ... 5 little finger). Their cut-outs are only a guide for which finger "
+    "it is and which way the nail points; where a cut-out and {ref} disagree for these fingers, follow {ref}. "
+    "Never simplify, merge or swap these ornaments for a different shape (a bow stays the same bow, a character "
+    "stays the same character).")
 
 ORIGINAL_MID_EN = (
     " ORIGINAL TIP SET: image {n} is the ORIGINAL photo of this press-on tip set as the customer uploaded it, with the "

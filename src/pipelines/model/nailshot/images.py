@@ -4,12 +4,16 @@ import io
 
 from nailshot.config import OUTPUT_RATIO
 
+HIDE_TIP_GREY = (196, 196, 196)   # 장면에 없는 손가락 팁을 덮는 회색 팁 모양 (안 · 테두리)
+HIDE_TIP_LINE = (160, 160, 160)
 CLEAN_SET_PHOTO = True   # 이미지 모델에 보내는 '원본 세트 사진'에서 이 세트의 팁 5개 둘레만 남기고 나머지(옆 세트 팁 · 글자)는 지워요
 
 
-def clean_set_photo(img, hints):
+def clean_set_photo(img, hints, hide=()):
     """세트 사진 + 세트 hints(팁마다 끝 · 뿌리 · 폭, 이 사진 기준 px) -> 팁 둘레만 남기고 나머지를 밝은 회색으로 지운 사진
-    (팁들 둘레로 잘라요). 옆 세트의 팁이 사진 가장자리에 걸려 있어도 이미지 모델이 그걸 1번 팁으로 세지 않게. 못 하면 그대로."""
+    (팁들 둘레로 잘라요). 옆 세트의 팁이 사진 가장자리에 걸려 있어도 이미지 모델이 그걸 1번 팁으로 세지 않게. 못 하면 그대로.
+    hide = 회색 팁 모양으로 덮을 팁 번호 (1 = 왼쪽 첫 팁 = 엄지). 장면에 없는 손가락의 디자인을 장면 모델이 다른 손가락에
+    옮기지 않게 해요. 자리(팁 개수)는 그대로 남아 '왼쪽에서 n번째 팁' 세기는 바뀌지 않아요."""
     import math
 
     import cv2
@@ -37,9 +41,33 @@ def clean_set_photo(img, hints):
         return img
     soft = cv2.GaussianBlur(m, (0, 0), max(2.0, W / 300.0))
     out = Image.composite(img.convert("RGB"), Image.new("RGB", (W, H), (240, 240, 240)), Image.fromarray(soft))
+    out = _grey_tips(out, ends, bases, wids, L, hide)
     ys, xs = np.nonzero(m)
     pad = int(0.06 * L)
     return out.crop((max(0, xs.min() - pad), max(0, ys.min() - pad), min(W, xs.max() + pad + 1), min(H, ys.max() + pad + 1)))
+
+
+def _grey_tips(img, ends, bases, wids, L, hide):
+    """세트 사진의 팁 hide(번호 1~)를 같은 자리 · 크기의 회색 팁 모양으로 덮어요 (장식이 튀어나온 부분까지)."""
+    import math
+
+    import cv2
+    import numpy as np
+    from PIL import Image
+    idx = [k - 1 for k in hide or () if 0 < k <= len(ends) and ends[k - 1] and bases[k - 1]]
+    if not idx:
+        return img
+    a = np.array(img.convert("RGB"))
+    for i in idx:
+        e, b = ends[i], bases[i]
+        ln = max(math.hypot(e[0] - b[0], e[1] - b[1]), 0.5 * L)
+        wd = float(wids[i]) if i < len(wids) and wids[i] else 0.6 * ln
+        ang = math.degrees(math.atan2(e[0] - b[0], -(e[1] - b[1])))
+        c = (int(round((e[0] + b[0]) / 2)), int(round((e[1] + b[1]) / 2)))
+        ax = (max(2, int(wd * 0.62)), max(2, int(ln * 0.58)))
+        cv2.ellipse(a, c, ax, ang, 0, 360, HIDE_TIP_GREY, -1, cv2.LINE_AA)
+        cv2.ellipse(a, c, ax, ang, 0, 360, HIDE_TIP_LINE, max(1, int(round(L / 60))), cv2.LINE_AA)
+    return Image.fromarray(a)
 
 
 def b64_jpeg(im, quality=90):

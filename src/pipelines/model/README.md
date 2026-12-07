@@ -25,7 +25,7 @@
 
 ---
 
-## 네일 장면 사진 모델 (`nailshot/`)
+## 네일 장면 사진 만들기 (`nail_server.py`, `nailshot/`)
 
 네일 팁 사진 1장을 올리면, AI가 사진 속 **팁 세트(한 줄에 5개)** 를 하나씩 찾아냅니다.
 세트마다 손 장면 사진(`data/nailshot/nailhand/`)(와인, 머그컵, 칵테일, 향수 등) 중 어울리는 사진을 골라
@@ -44,10 +44,12 @@
 ```
 
 - 그래픽카드가 필요 없습니다. 모든 AI 처리는 OpenAI API로 합니다.
-- **비용이 듭니다.** 기본 품질에서 세트 1개(완성 사진 1장)에 약 $0.19, 12세트 사진 1장이면 약 $2.1 입니다 (9번 참고).
+- 브라우저(크롬 권장)에서 `http://localhost:8002` 으로 사용합니다. 모델 확인용 화면입니다.
+- 기본 포트는 **8002** 입니다 (이재웅 배정 포트). **8000은 팀 시연용이라 쓰지 마세요.** 다른 사람은 각자 배정된 `800N` 포트로 실행합니다 (4번 참고).
+- **비용이 듭니다.** 기본 품질에서 세트 1개(완성 사진 1장)에 약 $0.19, 12세트 사진 1장이면 약 $2.1 입니다 (10번 참고).
 
-> **모델 기능(함수)만 둡니다.** 모델을 부르는 API와 서비스 웹 연동은 서빙팀이 `src/pipelines/serving/` 에서 구현합니다. 팀 API는 [구글 시트 명세](https://docs.google.com/spreadsheets/d/1W98YYAuxcuiWkDYRTW-1GSuWUvfxa46Vk8d0J77EFus/edit?gid=882937156#gid=882937156)의 AI-01(`/generate`) · AI-02(`/edit`) · AI-03(`/copy`)입니다.
-> 모델팀이 결과를 확인할 때 쓰던 실험용 웹 서버(화면 · 라우트 · 실행 파일)는 dev에 두지 않습니다.
+> **모델팀 실험용 서버입니다.** `web/banner.html` 화면과 `/api/banner_stream` · `/api/health` · `/api/usage` · `/api/scenes` API는 모델 결과를 확인하는 용도이고, 서비스 화면이나 팀 API가 아닙니다.
+> 팀 API는 [구글 시트 명세](https://docs.google.com/spreadsheets/d/1W98YYAuxcuiWkDYRTW-1GSuWUvfxa46Vk8d0J77EFus/edit?gid=882937156#gid=882937156)의 AI-01(`/generate`) · AI-02(`/edit`) · AI-03(`/copy`)이며 서빙팀이 구현합니다 (`src/pipelines/serving/`). 모델팀은 서빙팀에 생성 함수를 넘깁니다.
 - 코드는 `src/pipelines/model/` 에 있습니다. 아래 명령은 모두 **레포 맨 위 폴더**에서 실행합니다.
 
 ---
@@ -71,7 +73,7 @@ cd salon-ad-studio
 
 이미 받아 둔 PC에서 최신 코드로 바꿀 때는 `git pull` 만 하면 됩니다.
 
-장면 사진과 참조용 손 사진은 레포에 없습니다. 팀 디스코드에서 받아 아래 위치에 둡니다 (8번 참고).
+장면 사진과 참조용 손 사진은 레포에 없습니다. 팀 디스코드에서 받아 아래 위치에 둡니다 (9번 참고).
 
 | 어디서 | 사진 위치 |
 |---|---|
@@ -101,20 +103,38 @@ OPENAI_API_KEY=sk-...내 키...
 
 ---
 
-### 4. 모델 쓰기
+### 4. 실행
 
-모델은 서빙 API가 불러 씁니다 (`src/pipelines/serving/`). 서빙 쪽이 쓰는 주요 함수는 아래와 같고, 형식을 바꿀 때는 서빙팀과 먼저 맞춥니다.
+#### Windows — 더블클릭
 
-| 함수 | 하는 일 |
-|---|---|
-| `nailshot.config.load_settings()` | `settings.yaml` 읽기 |
-| `nailshot.openai_model.OpenAIModel` | luna 인식 · Image-2 생성 (`read_prices` · `split_sheet` · `generate_scene` 등) |
-| `nailshot.banner.BannerJob` | 요청 하나: 세트 나누기 → 가격표 → 세트마다 인식 · 생성. 진행은 `q` 에 이벤트로, 취소는 `cancel_event` |
-| `nailshot.price_sheet.price_sheet` | 원본 팁 사진에 매장명 · 가격 배지 그리기 |
-| `nailshot.result_edit.edit_image` · `nailshot.instagram.write_post` | 결과 수정 · 게시글 작성 |
-| `nailshot.fake_model.FakeModel` | 요금 없는 시험용 가짜 모델 (테스트용) |
+`src/pipelines/model/start_server.bat` 을 더블클릭합니다.
 
-모델 코드는 `src/pipelines/model/` 를 import 경로 맨 앞에 두고 `from nailshot...` 처럼 불러옵니다.
+- **처음 한 번**은 레포 맨 위에 `.venv` 폴더(파이썬 환경)를 만들고 필요한 패키지를 설치합니다. 몇 분 걸립니다.
+- 서버가 뜨면 브라우저가 웹 화면을 자동으로 엽니다(`--open`). 안 열리면 창에 나온 `웹 화면: http://localhost:…` 주소를 크롬에서 엽니다.
+- `--port` 를 주지 않았는데 기본 포트(8002)가 이미 쓰이고 있으면, 다음 빈 포트(예: 8003)로 켜고 창에 그 주소를 보여 줍니다. `--port` 를 직접 주면 그 포트만 씁니다.
+- 서버를 끄려면 그 검은 창을 닫습니다.
+
+#### Mac / Linux — 터미널
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python src/pipelines/model/nail_server.py
+```
+
+다음부터는 `source .venv/bin/activate` 후 `python src/pipelines/model/nail_server.py` 만 하면 됩니다.
+
+#### 팀 VM — 내 포트로 실행
+
+기본 포트는 `8002` 입니다. `8000` 은 **팀 시연용**이라 VM에서는 쓰지 않습니다 ([VM 가이드](../../../docs/vm_member_guide.md)).
+8002가 본인 포트가 아니면 반드시 `--port` 로 **본인에게 배정된 API 포트(`800N`)** 를 넣어 실행하세요.
+
+```bash
+python src/pipelines/model/nail_server.py --port 800N   # 예: 이재웅 8002, 서정철 8003
+```
+
+`settings.yaml` 의 `server.port` 는 공용 파일이라 VM에서 고쳐 커밋하지 말고, `--port` 를 쓰세요.
 
 Linux VM에서 가격표의 한글 매장명이 네모나 깨진 글자로 보이면 Noto CJK 폰트를 설치합니다. 폰트가 없으면 서버 코드가 설치된 Noto/Nanum 한글 폰트를 찾아 사용합니다.
 
@@ -124,11 +144,31 @@ sudo apt-get install -y fonts-noto-cjk
 fc-cache -f
 ```
 
-`sudo` 권한이 없으면 VM 관리자에게 `fonts-noto-cjk` 설치를 요청하세요. 폰트 설치 후 모델을 부르는 서버를 다시 시작합니다.
+`sudo` 권한이 없으면 VM 관리자에게 `fonts-noto-cjk` 설치를 요청하세요. 폰트 설치 후 서버를 재시작합니다.
+
+#### API 없이 화면만 확인 (요금 없음)
+
+```bash
+src\pipelines\model\start_server.bat --fake          # Windows
+python src/pipelines/model/nail_server.py --fake     # Mac / Linux
+```
+
+AI 대신 가짜 결과를 돌려줍니다. 화면이 잘 뜨는지만 확인할 때 쓰세요.
 
 ---
 
-### 5. 잘 나오는 사진
+### 5. 사용법
+
+1. **네일 팁 사진 1장**을 올립니다. 끌어다 놓기나 붙여넣기(Ctrl+V)도 됩니다. JPG·PNG·WebP, 10MB 이하.
+2. **'팁 모음 사진 · 세트 나누기'** 가 켜져 있는지 확인합니다. 기본으로 켜져 있습니다.
+3. 세트 나누기를 켰으면 **손톱 끝 방향(위 / 아래)** 을 반드시 체크합니다. 고른 방향을 기준으로 왼쪽부터 엄지 → 새끼로 나눕니다 (AI 가 방향을 정하지 않습니다).
+4. 품질(빠르게 / 기본 / 고화질)을 고르고 **배너 만들기** 를 누릅니다.
+   - 가격표가 필요하면 **추가 요청 · 가격** 칸에 세트 순서대로 가격을 적습니다. 예) `6만5천원, 70000원`. 가격을 적으면 세트 나누기가 자동으로 켜집니다.
+5. 세트마다 카드가 생기고, 완성되면 사진이 나옵니다.
+   - **한꺼번에 미리보기**: 완성 사진을 넘기며 확대·축소해 봅니다.
+   - **전체 다운로드 (ZIP)**: 완성 사진을 한 번에 받습니다.
+
+#### 잘 나오는 사진
 
 자세한 촬영 방법은 6번 촬영 가이드를 보세요.
 
@@ -236,7 +276,18 @@ fc-cache -f
 
 ---
 
-### 7. 설정 (`src/pipelines/model/settings.yaml`)
+### 7. 다른 기기에서 접속하기
+
+서버는 이 PC(`127.0.0.1`)에서만 열립니다. 팀 규칙상 포트를 외부(와이파이 · 인터넷)에 열지 않습니다.
+다른 PC에서 써야 하면 SSH 포트 포워딩으로 접속하세요. 팀 VM이면 서버를 띄운 내 포트(`800N`)를 씁니다.
+
+```bash
+ssh -L 800N:localhost:800N <서버 PC>   # 그다음 내 PC 브라우저에서 http://localhost:800N
+```
+
+---
+
+### 8. 설정 (`src/pipelines/model/settings.yaml`)
 
 자주 바꾸는 값:
 
@@ -244,9 +295,11 @@ fc-cache -f
 |---|---|---|
 | `openai.model` | `gpt-image-2` | 이미지 모델 |
 | `design_analysis.model` | `gpt-6-luna` | 인식 모델 (세트 나누기 · 팁 인식 · 장면 고르기) |
+| `server.port` | `8002` | 웹 주소 포트 (이재웅 배정 포트). 다른 사람은 `--port 800N` 으로 내 포트를 쓰세요 (8000은 시연용). |
 | `banner.max_designs` | `1` | 한 번에 올릴 수 있는 사진 수 |
 | `banner.original_ratio` · `natural_level` | `0` · `0` | 장면 사진: 원본 사진을 따르는 비율 · 자연스럽게 입히는 정도 (0~100) |
 | `banner.guide_original_ratio` · `guide_natural_level` | `40` · `10` | 동그란 사진: 같은 뜻 (0~100) |
+| `banner.guide_ornament_original_ratio` | `70` | 동그란 사진에서 장식(비즈 · 진주 · 큐빅 · 참 · 캐릭터)이 있는 손가락만 쓰는 원본 비율. 장식 없는 손가락은 `guide_original_ratio` 그대로. 67 이상이면 그 손가락만 원본 기준 문장이 붙어요 |
 | `banner.auto_check` | `true` | 장면 결과 자동 검수 (luna 손가락 판정). 결과는 실험 보고서에 들어갑니다. |
 | `sheet.max_sets` | `12` | 사진 1장에서 만드는 최대 장수. 넘는 세트는 뺍니다 (비용 보호). |
 | `sheet.skip_incomplete` | `true` | 가장자리에서 잘린 세트는 뺍니다. |
@@ -256,7 +309,7 @@ fc-cache -f
 
 ---
 
-### 8. 장면 사진 늘리기 (`nailhand/`)
+### 9. 장면 사진 늘리기 (`nailhand/`)
 
 사진은 레포에 커밋하지 않습니다. 사진은 data 폴더에, 사진마다 적는 손 정보 JSON 은 레포의 `hand_info/` 에 둡니다.
 
@@ -284,9 +337,9 @@ src/pipelines/model/hand_info/
 
 ---
 
-### 9. 비용과 기록
+### 10. 비용과 기록
 
-- 요청마다 비용이 서버 창(로그)과 `logs/nailshot_usage_log.csv` 에 기록됩니다.
+- 서버 창과 웹 화면에 요청마다 비용이 나옵니다. 화면 위쪽에는 오늘 누적과 전체 누적이 나옵니다.
 - 기록은 레포의 `logs/nailshot_usage_log.csv` 에 쌓입니다. 엑셀로 열 수 있습니다. PC마다 따로 쌓이고 깃허브에는 올라가지 않습니다.
 - 요청마다 실험 보고서가 `outputs/nailshot/reports/실험보고서_<시각>.xlsx` 와 누적 파일 `실험보고서_누적.xlsx` 에 남습니다.
 
@@ -315,41 +368,77 @@ src/pipelines/model/hand_info/
 - 대부분 **이미지 생성 비용**이고, 인식(luna) 비용은 1~2% 입니다.
 - '빠르게'(`low`)는 장면 사진만 싸집니다 (low 동그란 사진 기록 약 $0.04). '고화질'(`high`)은 장면 사진 1장에 약 $0.18 로 2배쯤 듭니다. low·high는 기록이 적어 대략값입니다.
 - 같은 사진을 다시 만들면 인식은 재사용되지만, **이미지 생성 비용은 매번 다시 듭니다.**
-- 비용을 아끼려면: 시험할 때는 세트가 적은 사진, `sheet.max_sets` 를 작게 두세요.
+- 비용을 아끼려면: 화면만 볼 때는 `--fake`(무료), 시험할 때는 세트가 적은 사진, `sheet.max_sets` 를 작게 두세요.
 - 가격은 `prices.json`(2026-11-23 확인) 기준입니다. 실제 청구액은 OpenAI 대시보드에서 확인하세요.
+
+#### Langfuse로 실험 결과 공유하기 (`nailshot/tracing.py`)
+
+엑셀 보고서는 각자 PC의 `outputs/` 에만 남고 깃허브에도 올라가지 않습니다. 팀이 같은 화면에서 실험 결과를 보려면 Langfuse를 켭니다.
+서빙 · 서비스에서 돌린 실행도 모델 서버의 `nailshot` 코드를 거치므로 같은 방식으로 기록됩니다.
+
+1. `pip install langfuse` (아직 `requirements.txt` 에는 없습니다. PM 확인 후 추가 예정)
+2. 레포 맨 위 `.env` 에 키를 넣습니다. 키가 없으면 아무것도 보내지 않습니다.
+
+   ```
+   LANGFUSE_PUBLIC_KEY=pk-lf-...
+   LANGFUSE_SECRET_KEY=sk-lf-...
+   LANGFUSE_BASE_URL=https://cloud.langfuse.com      # 팀이 정한 Langfuse 주소
+   LANGFUSE_TRACING_ENVIRONMENT=model                 # 이 서버를 돌리는 팀: model · serving · service
+   ```
+
+3. 서버를 다시 켭니다. 요청이 끝날 때마다 서버 창에 `Langfuse 로 실험 기록 보내는 중` 이 나옵니다.
+   보내기는 백그라운드에서 해서, Langfuse 서버가 느리거나 꺼져 있어도 생성 결과 · 인스타 글은 늦어지지 않습니다 (실패하면 서버 창에 `API error`).
+
+| 무엇 | Langfuse에서 |
+|---|---|
+| 업로드 1번 | trace 1개 (`nailshot 실험 <시각>`). 입력 = 실험 보고서 요약 |
+| 세트마다 | 그 아래 span (`세트 n`): 고른 레퍼런스 · 상태 · 결과 사진 |
+| luna · Image-2 호출마다 | generation: 모델 · 토큰 · 비용 · 걸린 시간 |
+| 평가 · 자동 검수 숫자, 총 비용 · 시간 | 점수(Scores). 실행끼리 비교할 때 씁니다 |
+| 인스타 게시물 작성 | 따로 trace 1개: 매장 정보 · 쓴 글 · 비용 |
+
+- 올리는 사진은 **AI가 만든 세트 결과 사진뿐**입니다. 고객이 올린 원본 사진과, 원본 위에 배지를 얹은 가격표는 올리지 않습니다.
+- Langfuse 기록이 실패해도 생성 결과와 엑셀 보고서에는 영향이 없습니다.
 
 ---
 
-### 10. 폴더 구성
+### 11. 폴더 구성
 
 `src/pipelines/model/` 아래:
 
 | 경로 | 설명 |
 |---|---|
-| `nailshot/banner.py` · `uploads.py` | 요청 흐름(세트 나누기 → 가격표 → 결과마다 인식 · 생성) · 올린 사진 읽기 |
+| `nail_server.py` | 서버 실행 (설정 읽고 웹 서버 켜기) |
+| `nailshot/app.py` · `banner.py` · `uploads.py` · `launch.py` | 웹 서버(FastAPI)와 배너 요청 흐름 · 올린 사진 읽기 · 빈 포트 찾기와 브라우저 열기 |
 | `nailshot/price_sheet.py` | 가격표 그리기 (세트 오른쪽에 만원 단위 라벨) |
 | `nailshot/openai_model.py` · `luna.py` · `scene_gen.py` · `guide_gen.py` · `auto_check.py` | OpenAI 호출: 인식(luna) · 장면 생성 · 동그란 사진 생성(Image-2) · 자동 검수 |
 | `nailshot/sheet.py` · `tip_crop.py` · `tip_clean.py` · `tip_shape.py` · `nail_ref.py` | 팁 세트 찾기 · 회전 보정 · 팁 하나씩 자르기 · 모양 다듬기 · 손톱 모양 표본 |
 | `nailshot/scenes.py` · `paste.py` · `fingers.py` · `geometry.py` · `scene_guide.py` | 장면 사진 · 손가락 정보 · 팁 얹기 · 장면 가이드 그림 |
 | `nailshot/prompts_luna.py` · `prompts_image.py` · `prompt_text.py` | 모델에 보내는 지시문 |
-| `nailshot/config.py` · `cost.py` · `report.py` · `images.py` · `tip_chart.py` · `fake_model.py` | 경로·설정 · 비용 기록 · 실험 보고서 · 이미지 공통 · 팁 미리보기 · 요금 없는 시험용 가짜 모델 |
-| `api_schema.py` | 모델이 내보내는 진행 이벤트 형식과 품질 단계(`QUALITY_TO_LEVEL`). 서빙 API가 씁니다. |
+| `nailshot/config.py` · `cost.py` · `report.py` · `images.py` · `tip_chart.py` · `fake_model.py` | 경로·설정 · 비용 기록 · 실험 보고서 · 이미지 공통 · 팁 미리보기 · 화면 확인용 가짜 모델 |
+| `api_schema.py` | 실험 서버의 API 입력·출력 형식 (팀 API 아님. 팀 API는 시트의 AI-01~03). 서버를 켜고 `http://localhost:8002/docs` 에서 볼 수 있습니다. |
 | `hand_info/` | 장면 사진 · 참조 손의 손 정보 JSON |
+| `web/banner.html` | 모델 실험용 웹 화면 (서비스 화면 아님) |
 | `settings.yaml` | 설정 |
 | `prices.json` | 모델 가격표 (비용 계산용) |
+| `start_server.bat` | Windows 실행 파일 |
 
 깃허브에 올라가지 않아서 PC마다 새로 생기는 것: 레포 맨 위의 `.env`, `.venv/`, `data/`, `outputs/nailshot/`, `logs/nailshot_usage_log.csv`
 
 ---
 
-### 11. 문제 해결
+### 12. 문제 해결
 
 | 증상 | 해결 |
 |---|---|
+| `[ERROR] Python 3 was not found` | Python을 설치하고(PATH 체크) `start_server.bat` 을 다시 실행하세요. |
 | `OPENAI_API_KEY 가 없어요` | `.env` 파일이 있는지, 키가 맞는지 확인하세요 (3번). |
+| `서버에 연결할 수 없어요` (웹 화면) | 서버 창이 켜져 있는지 확인하세요. |
 | 패키지 설치가 실패했어요 | 인터넷 연결을 확인하고, 레포 맨 위의 `.venv` 폴더를 지운 뒤 다시 실행하세요. |
-| `nailhand 폴더에 장면 사진이 없어요` | 사진이 `data/nailshot/nailhand/` (팀 VM 은 `/opt/shared/data/nailshot/nailhand/`) 에 있는지 확인하세요 (8번). |
+| 화면이 예전 모습 그대로예요 | 브라우저에서 **Ctrl + Shift + R** 로 새로고침하세요. |
+| `nailhand 폴더에 장면 사진이 없어요` | 사진이 `data/nailshot/nailhand/` (팀 VM 은 `/opt/shared/data/nailshot/nailhand/`) 에 있는지 확인하세요 (9번). |
 | 세트를 못 나누고 사진 전체로 1장만 나와요 | 팁이 한 줄에 4~6개씩 보이는 사진인지 확인하세요. 서버 창의 `세트 나누기 … N세트` 줄에서 찾은 개수를 볼 수 있습니다. |
 | `OpenAI 사용량/요금 한도` | OpenAI 결제 한도와 잔액을 확인하세요. |
 | `usage_log.csv 가 엑셀에서 열려 있어…` | 엑셀을 닫으세요. 열려 있으면 기록을 쓰지 못합니다. |
+| 포트 8002 가 이미 사용 중 | `--port` 를 안 주면 서버가 다음 빈 포트를 찾아 창에 보여 줍니다. 직접 정하려면 `--port` 를 쓰세요 (예: `start_server.bat --port 8010`). 팀 VM이면 8000(시연용) 대신 내 포트 `--port 800N` 으로 실행하세요. |
 | `세트를 N개로 인식했지만 프롬프트에 적은 세트 수는 M개예요` | 사진에서 찾은 세트 수와 프롬프트의 `총 M세트` 가 다릅니다. 가격이 엉뚱한 세트에 붙지 않도록 멈춘 것이니, 세트 수를 고치거나 빼고 다시 만드세요. |
