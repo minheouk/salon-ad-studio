@@ -321,16 +321,30 @@ src/pipelines/model/hand_info/
 - 비용을 아끼려면: 시험할 때는 세트가 적은 사진, `sheet.max_sets` 를 작게 두세요.
 - 가격은 `prices.json`(2026-11-23 확인) 기준입니다. 실제 청구액은 OpenAI 대시보드에서 확인하세요.
 
-#### Langfuse 기록 (모델팀 도커에서만, 숫자만)
+#### Langfuse 기록 (키가 있을 때만, 숫자만)
 
-실행 방법 · 키 받기는 서빙팀 안내 `experiments/model-langfuse-docker/README.md`(feat/serving-langfuse)를 따릅니다.
-`langfuse` 패키지는 그 도커 이미지에만 설치하고 루트 `requirements.txt` 에는 넣지 않습니다. 패키지가 없으면(서비스 · 서빙) 아무것도 보내지 않습니다.
+`langfuse` 패키지는 루트 `requirements.txt` 에 들어 있습니다. 켜고 끄는 기준은 패키지가 아니라 **`.env` 의 키**입니다(`nailshot/tracing.py` 의 `tracing_on()`).
+`LANGFUSE_PUBLIC_KEY` · `LANGFUSE_SECRET_KEY` 가 둘 다 있을 때만 기록하고, 키가 없으면 Langfuse 를 불러오지도 않아 아무것도 보내지 않습니다. 서비스 · 서빙 환경의 `.env` 에는 Langfuse 키를 넣지 않습니다.
 
-```
-LANGFUSE_PUBLIC_KEY=pk-lf-...
-LANGFUSE_SECRET_KEY=sk-lf-...
-LANGFUSE_BASE_URL=https://us.cloud.langfuse.com
-```
+**실행 방법 (모델팀 실험)**
+
+1. 패키지 설치: `pip install -r requirements.txt` (이미 설치했다면 `langfuse` 만 새로 깔립니다)
+2. 레포 맨 위 `.env` 에 키를 넣습니다. Langfuse 키와 팀 프로젝트 초대는 PM에게 받습니다.
+   ```
+   LANGFUSE_PUBLIC_KEY=pk-lf-...
+   LANGFUSE_SECRET_KEY=sk-lf-...
+   LANGFUSE_BASE_URL=https://us.cloud.langfuse.com
+   ```
+3. 서빙 API 서버를 자기 포트로 켭니다. 포트는 `docs/vm_member_guide.md` 의 포트 표에 있는 자기 API 포트(`800N`)입니다.
+   ```
+   python -m src.pipelines.serving.api.server --port <내 API 포트>
+   ```
+4. 다른 터미널에서 `/generate` · `/edit` · `/copy` 요청을 보냅니다. 요청 필드는 `src/pipelines/serving/mock/README.md` 에 있습니다. 실제 OpenAI 를 부르므로 비용이 듭니다.
+5. Langfuse 웹(`https://us.cloud.langfuse.com`) → **Tracing** 에서 기록을 봅니다. 화면에 뜨기까지 수십 초 걸릴 수 있습니다.
+   - `OpenAI-generation` 의 Input · Output 이 `[기록 안 함]` 이면 정상입니다. `OpenAI-image-edit` 은 Input · Output 을 아예 넣지 않아 비어 있거나 `[기록 안 함]` 으로 보입니다(langfuse 버전에 따라 다름).
+   - 모델 · 토큰 · 걸린 시간이 보이고, 실패한 호출은 `ERROR` 로 남습니다.
+
+끄려면 `.env` 에서 두 키를 지우고 서버를 다시 켭니다.
 
 | 무엇 | Langfuse에서 |
 |---|---|
@@ -340,6 +354,7 @@ LANGFUSE_BASE_URL=https://us.cloud.langfuse.com
 | 인스타 게시물 작성 | generation 1개: 모델 · 토큰 · 비용 · 시간 |
 
 - **기록 범위(팀 결정):** 프롬프트 · 사진 · 답변 · 매장 정보는 보내지 않고, 들어가더라도 `[기록 안 함]` 으로 지웁니다.
+- Langfuse 는 mask 를 적용하기 전에 입력 속 사진을 따로 올리는 기능(media upload)이 있어서, `tracing.py` 가 `LANGFUSE_MEDIA_UPLOAD_ENABLED=false` 로 끕니다. 화면에 `[기록 안 함]` 으로 보여도 사진이 저장되는 것을 막기 위해서입니다.
 - Langfuse 기록이 실패해도 생성 결과와 엑셀 보고서에는 영향이 없습니다.
 
 ---

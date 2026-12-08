@@ -19,6 +19,7 @@ Pillow>=11,<13
 openai>=1.99
 fastapi
 pydantic>=2,<3          # api_schema.py 가 직접 import
+langfuse>=4.18,<6       # nailshot/tracing.py · openai_model.py. .env 에 LANGFUSE 키가 있을 때만 기록
 uvicorn
 python-multipart
 numpy

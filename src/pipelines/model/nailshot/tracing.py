@@ -1,11 +1,12 @@
 """Langfuse 로 모델팀 실험 기록을 팀과 공유해요 (숫자만).
 
-기록 범위 (팀 결정, feat/serving-langfuse 의 experiments/model-langfuse-docker/README.md):
+기록 범위 (팀 결정):
   모델 이름 · 토큰 · 걸린 시간 · 비용 · 오류만 남겨요. 프롬프트 · 사진 · 답변 내용은 보내지 않고,
   혹시 들어가도 '[기록 안 함]' 으로 지워요 (mask). 실험 사진에 실제 매장 사진이 섞여 있어서요.
+  mask 보다 먼저 사진을 따로 올리는 Langfuse media upload 도 꺼요 (LANGFUSE_MEDIA_UPLOAD_ENABLED=false).
 
-켜지는 조건: langfuse 패키지가 있고(모델팀 도커에만 설치) .env 에 LANGFUSE_PUBLIC_KEY · LANGFUSE_SECRET_KEY 가 있을 때.
-서비스 · 서빙(루트 requirements.txt)에는 langfuse 가 없어서 아무것도 보내지 않아요.
+켜지는 조건: .env 에 LANGFUSE_PUBLIC_KEY · LANGFUSE_SECRET_KEY 가 둘 다 있을 때 (tracing_on).
+langfuse 패키지는 루트 requirements.txt 에 있지만, 키가 없는 환경(서비스 · 서빙)에서는 클라이언트를 만들지 않아 아무것도 보내지 않아요.
 서버 주소 = LANGFUSE_BASE_URL (팀: https://us.cloud.langfuse.com). Langfuse 패키지가 직접 읽어요.
 
 OpenAI 호출 하나하나는 openai_model._openai_client 가 기록해요 (OpenAI-generation · OpenAI-image-edit).
@@ -32,16 +33,17 @@ def tracing_on():
 
 
 def langfuse_client():
-    """Langfuse 클라이언트 (프로세스에 1개) 또는 None (키가 없거나 패키지가 없을 때 - 서비스 · 서빙)."""
+    """마스크를 넣은 Langfuse 클라이언트 (프로세스에 1개) 또는 None (키가 없을 때 - 서비스 · 서빙).
+    OpenAI 호출 기록(openai_model._openai_client)과 실행 기록(share_run · share_post)이 같이 써요."""
     global _client
     if not tracing_on():
         return None
     with _lock:
         if _client is None:
-            try:
-                from langfuse import Langfuse
-            except ImportError:               # 모델팀 도커 밖: 기록하지 않아요
-                return None
+            # Langfuse 는 mask 를 적용하기 전에 입력 속 base64 사진을 찾아 따로 올려요(media upload).
+            # 화면에는 '[기록 안 함]' 으로 보여도 매장 사진이 Langfuse 에 저장되므로 꺼요. 클라이언트를 만들기 전에 정해야 해요.
+            os.environ["LANGFUSE_MEDIA_UPLOAD_ENABLED"] = "false"
+            from langfuse import Langfuse     # 키가 있을 때만 불러와요
             _client = Langfuse(mask=drop_content)
         return _client
 

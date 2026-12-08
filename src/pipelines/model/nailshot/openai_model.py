@@ -11,6 +11,7 @@ from nailshot.images import b64_jpeg
 from nailshot.luna import LunaMixin
 from nailshot.scene_gen import SceneMixin
 from nailshot.scenes import list_scenes, load_guide_hands, load_ref_hands, scene_contact_sheet
+from nailshot.tracing import langfuse_client
 
 
 def _pick(cli, cli_src, setting, env_key, default, default_src):
@@ -24,21 +25,17 @@ def _pick(cli, cli_src, setting, env_key, default, default_src):
     return default, default_src
 
 
-def _drop_content(*, data, **kwargs):
-    """Langfuse 기록에서 프롬프트 · 사진 · 답변 내용을 지워요. 모델 · 토큰 · 시간 · 비용 숫자는 남아요."""
-    return "[기록 안 함]"
-
-
 def _openai_client(timeout):
     """-> (OpenAI 클라이언트, Langfuse 또는 None)
-    langfuse 가 설치된 환경(모델팀 도커)에서만 호출을 Langfuse 에 기록해요. 서비스 · 서빙에는 설치하지 않아요."""
-    try:
-        from langfuse import Langfuse
-        from langfuse.openai import OpenAI
-    except ImportError:
+    Langfuse 키가 있을 때만(tracing.tracing_on) langfuse.openai 로 호출을 기록해요. 키가 없으면 기존 openai 그대로예요.
+    마스크를 넣은 tracing.langfuse_client() 를 먼저 만들어야 langfuse.openai 가 그 클라이언트로 기록해요
+    (나중에 만들면 langfuse.openai 가 마스크 없는 기본 클라이언트를 먼저 만들어 버려요)."""
+    lf = langfuse_client()
+    if lf is None:
         from openai import OpenAI
-        return OpenAI(timeout=timeout, max_retries=2), None
-    return OpenAI(timeout=timeout, max_retries=2), Langfuse(mask=_drop_content)
+    else:
+        from langfuse.openai import OpenAI
+    return OpenAI(timeout=timeout, max_retries=2), lf
 
 
 def _image_usage(usage):
