@@ -76,35 +76,79 @@ docker run --rm --network host -v "${PWD}:/app" salon-model-lf python -m src.pip
 
 서버는 `127.0.0.1`에만 열리므로 `--network host`가 필요합니다.
 
-**직접 만든 실험 스크립트 실행**
+## 4. 서버에 요청 보내기
 
-지금 레포에서 혼자 실행되는 것은 위 서버뿐입니다. 모델 코드(`src/pipelines/model/`)는 서버가 불러 쓰는 코드라 따로 실행하지 않습니다.
-모델팀이 실험용 파이썬 파일을 새로 만들었을 때 아래처럼 실행합니다. 경로는 **레포 맨 위 기준**으로 적습니다(레포가 컨테이너의 `/app`에 그대로 마운트됩니다).
+모델 코드는 혼자 실행되지 않고 서버가 불러 씁니다. 서버를 켠 상태에서 **다른 터미널**을 열고 아래 요청을 보내면, 그 안의 OpenAI 호출이 Langfuse에 기록됩니다. 스크립트를 따로 만들 필요는 없습니다.
 
-```powershell
-# 예: 레포에 experiments/model-test/run_scene.py 를 만든 경우
-docker run --rm -it -v "${PWD}:/app" salon-model-lf python experiments/model-test/run_scene.py
+- 팀 VM(Linux) 터미널에서 보냅니다. Windows 명령줄에서 보내면 매장명 같은 한글 필드가 깨져서 들어갑니다.
+- `PORT`는 3번에서 서버를 켠 자기 포트로 바꿉니다.
+- 사진 경로는 요청을 보내는 터미널의 현재 폴더 기준입니다.
+
+> **비용:** 실제 OpenAI를 부릅니다. `/generate`는 사진 속 세트마다 약 0.25달러입니다(6세트 1회 약 1.63달러, 12/03 실측). `/edit`는 이미지 호출 1번, `/copy`는 글자 호출만 해서 훨씬 쌉니다. 팀 예산은 총 30달러이므로 반복해서 보내기 전에 예상 비용을 먼저 공유하세요.
+
+**① 광고 이미지 생성 (`/generate`)**
+
+```bash
+PORT=800N   # 자기 API 포트
+curl -X POST http://127.0.0.1:$PORT/generate \
+  -F "shop=오라네일" \
+  -F "instagramId=ora_nail" \
+  -F "businessHours=화~일 11:00–20:00 / 월 휴무" \
+  -F "booking=https://example.com/reserve" \
+  -F "prompt=겨울 분위기의 12월 이달의 아트를 만들어 주세요. 모든 세트 39,000원입니다." \
+  -F "images=@nail-photo.jpg"
 ```
 
-스크립트에서 `from nailshot...`으로 모델 코드를 쓰려면 맨 위에 import 경로를 먼저 넣어야 합니다.
+- `images`: 네일팁 사진 1장(JPG 또는 PNG, 10MB 이하)
+- `prompt`: 1~200자, **가격이 꼭 들어가야 합니다**(없으면 `400 PRICE_REQUIRED`)
+- 응답이 오기까지 몇 분 걸립니다(서버 상한 800초).
 
-```python
-import sys
-sys.path.insert(0, "src/pipelines/model")
+응답의 `results`에 결과 주소가 들어 있습니다. 첫 번째가 가격표, 나머지가 네일팁 이미지입니다.
 
-from nailshot.openai_model import OpenAIModel
+```json
+{"results": [{"type": "price_table", "url": "/api/results/3f2a.../1?expires=...&signature=..."}, ...]}
 ```
 
-짧게 돌고 끝나는 스크립트는 끝날 때 Langfuse 기록을 보내야 화면에 남습니다.
+**② 결과 이미지 내려받기**
 
-```python
-from langfuse import get_client
-get_client().flush()
+`url` 값을 그대로 붙입니다. 주소에 `&`가 있으니 꼭 따옴표로 감쌉니다. 24시간 동안 받을 수 있습니다.
+
+```bash
+curl -o price-table.png "http://127.0.0.1:$PORT/api/results/3f2a.../1?expires=...&signature=..."
+curl -o nail-02.png "http://127.0.0.1:$PORT/api/results/3f2a.../2?expires=...&signature=..."
 ```
 
-> 실제 OpenAI를 부르는 실행은 팀 예산(총 30달러)을 씁니다. 반복이나 배치로 돌리기 전에 예상 비용을 먼저 공유하세요.
+**③ 이미지 수정 (`/edit`)**
 
-## 4. 기록 확인
+내려받은 이미지 1장을 보냅니다. `commonPrompt`(공통 지시)와 `imagePrompt`(이 이미지만) 중 하나 이상을 적습니다. 가격표는 `imagePrompt`만 보내고, 매장 이름과 가격은 바꿀 수 없습니다.
+
+```bash
+curl -X POST http://127.0.0.1:$PORT/edit \
+  -F "image=@nail-02.png;type=image/png" \
+  -F "imagePrompt=손톱 글리터를 더 반짝이게 해 주세요."
+```
+
+응답의 `result.url`로 ②처럼 수정본을 내려받습니다.
+
+**④ 게시글 문구 (`/copy`)**
+
+게시할 이미지를 순서대로 1~13장 보냅니다.
+
+```bash
+curl -X POST http://127.0.0.1:$PORT/copy \
+  -F "shop=오라네일" \
+  -F "instagramId=ora_nail" \
+  -F "businessHours=화~일 11:00–20:00 / 월 휴무" \
+  -F "booking=https://example.com/reserve" \
+  -F "images=@price-table.png;type=image/png" \
+  -F "images=@nail-02.png;type=image/png"
+```
+
+응답의 `caption`(본문)과 `hashtags`를 확인합니다.
+
+요청 필드와 오류 코드 전체는 `src/pipelines/serving/mock/README.md`에 있습니다.
+
+## 5. 기록 확인
 
 Langfuse 웹(`https://us.cloud.langfuse.com`) → 왼쪽 메뉴 **Tracing**에서 최신 기록을 봅니다. 팀 프로젝트 초대는 PM에게 요청합니다.
 `OpenAI-generation`, `OpenAI-image-edit` 항목에 모델, 토큰, 걸린 시간이 보이고 Input과 Output은 `[기록 안 함]`이면 정상입니다. 실패한 호출은 빨간 `ERROR`로 표시되고 오류 메시지가 남습니다.
