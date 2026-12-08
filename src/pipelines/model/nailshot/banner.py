@@ -584,6 +584,16 @@ class BannerJob:
         return self.split_items()
 
     def run_all(self):
+        """생성 요청 1번. 서빙 API 도 이걸 바로 불러요.
+        끝나면(취소 · 오류 포함) Langfuse 로 실행 숫자를 보내요 (키가 있을 때만, 엑셀 저장과 따로)."""
+        run_bind(self.report)                 # 세트 나누기 등 '전체' 단계도 보고서에
+        try:
+            self._run_all()
+        finally:
+            run_unbind()
+            self.report.share()
+
+    def _run_all(self):
         if self.cancel_event.is_set():
             return
         work_items = self.work_list()
@@ -616,11 +626,9 @@ class BannerJob:
             self.progress.tick()
 
     def run_all_report(self):
-        run_bind(self.report)                 # 세트 나누기 등 '전체' 단계도 보고서에
         try:
             self.run_all()
         finally:
-            run_unbind()
             self.q.put(None)
             self.report.save()                # outputs/nailshot/reports/실험보고서_<시각>.xlsx + 누적
 

@@ -341,17 +341,22 @@ src/pipelines/model/hand_info/
    ```
 4. 다른 터미널에서 `/generate` · `/edit` · `/copy` 요청을 보냅니다. 요청 필드는 `src/pipelines/serving/mock/README.md` 에 있습니다. 실제 OpenAI 를 부르므로 비용이 듭니다.
 5. Langfuse 웹(`https://us.cloud.langfuse.com`) → **Tracing** 에서 기록을 봅니다. 화면에 뜨기까지 수십 초 걸릴 수 있습니다.
-   - `OpenAI-generation` 의 Input · Output 이 `[기록 안 함]` 이면 정상입니다. `OpenAI-image-edit` 은 Input · Output 을 아예 넣지 않아 비어 있거나 `[기록 안 함]` 으로 보입니다(langfuse 버전에 따라 다름).
-   - 모델 · 토큰 · 걸린 시간이 보이고, 실패한 호출은 `ERROR` 로 남습니다.
+   - 각 항목의 Input · Output 이 비어 있거나 `[기록 안 함]` 이면 정상입니다(langfuse 버전에 따라 다름). 프롬프트 · 사진 · 답변은 Langfuse 에 넘기지 않습니다.
+   - 모델 · 토큰 · 비용 · 걸린 시간이 보이고, 실패한 호출은 `ERROR` 로 남습니다.
 
 끄려면 `.env` 에서 두 키를 지우고 서버를 다시 켭니다.
 
 | 무엇 | Langfuse에서 |
 |---|---|
-| OpenAI 호출마다 (`openai_model._openai_client`) | `OpenAI-generation` · `OpenAI-image-edit`: 모델 · 토큰 · 걸린 시간 · 오류 |
-| 실행 1번 (`nailshot/tracing.py`) | trace `nailshot 실험 <시각>` → 세트마다 단계별 모델 · 토큰 · 비용 · 시간, 실패한 세트는 ERROR |
-| 평가 · 자동 검수 숫자, 총 비용 · 시간 | 점수(Scores) |
-| 인스타 게시물 작성 | generation 1개: 모델 · 토큰 · 비용 · 시간 |
+| 사진 생성 · 수정 (장면 · 동그란 사진 · 자동 검수 다시 그리기 · `/edit`) | `OpenAI-image-edit`: 모델 · 토큰 · 비용 · 걸린 시간 · 오류 |
+| 광고 문구 (`/copy`) | `인스타 게시물 작성`: 모델 · 토큰 · 비용 · 걸린 시간 · 오류 |
+| 사진 인식 (luna) | `OpenAI-generation`: 모델 · 토큰 · 비용 · 걸린 시간 · 오류 |
+| 생성 요청 1번 (`/generate`, 실험 서버 모두) | trace `nailshot 실험 <시각>` → 세트마다 단계별 걸린 시간, 실패한 세트는 ERROR |
+| 세트 비용, 평가 · 자동 검수 숫자, 총 비용 · 시간 | 점수(Scores) |
+
+- 호출마다 기록은 `openai_model.py` 의 `_responses` · `_edit_once` 가 `tracing.record_call` 로 직접 남깁니다. `langfuse.openai` 자동 기록은 쓰지 않습니다.
+- 비용은 `prices.json` 으로 계산해 엑셀 보고서와 같은 값입니다. 가격표에 없는 모델은 비용 칸이 비어 있습니다.
+- 비용은 호출 항목에만 넣습니다. `nailshot 실험` trace 의 단계에도 넣으면 Langfuse 비용 합계가 두 번 더해집니다.
 
 - **기록 범위(팀 결정):** 프롬프트 · 사진 · 답변 · 매장 정보는 보내지 않고, 들어가더라도 `[기록 안 함]` 으로 지웁니다.
 - Langfuse 는 mask 를 적용하기 전에 입력 속 사진을 따로 올리는 기능(media upload)이 있어서, `tracing.py` 가 `LANGFUSE_MEDIA_UPLOAD_ENABLED=false` 로 끕니다. 화면에 `[기록 안 함]` 으로 보여도 사진이 저장되는 것을 막기 위해서입니다.
