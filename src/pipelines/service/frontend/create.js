@@ -1,7 +1,7 @@
-import "./app.js?v=compact-menu";
-import { editAdImages, generateAd, retryDelay } from "./api.js";
-import { chatTitle, listChats, loadChat, renameChat, saveChat } from "./chats.js?v=chat-title";
-import { getPublishDraft, restorePublishDraft, setApiResults } from "./publish.js?v=export-selection";
+import "./app.js?v=timeout-cancel";
+import { editAdImages, generateAd, retryDelay } from "./api.js?v=timeout-cancel";
+import { chatTitle, listChats, loadChat, renameChat, saveChat } from "./chats.js?v=timeout-cancel";
+import { getPublishDraft, restorePublishDraft, setApiResults } from "./publish.js?v=timeout-cancel";
 import { describeResultImages } from "./result-images.js";
 
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;

@@ -16,12 +16,13 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from secrets import token_urlsafe
 from threading import Event, Lock, Thread
-from time import time
+from time import monotonic, time
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import UUID, uuid4
 
 import psycopg
 
+from .ad_requests import AdRequest
 from .auth import AuthError, supabase_auth
 from .chat_store import CHAT_LIMIT, RETENTION_SECONDS, ChatStore
 from .instagram import STAGING_SECONDS, Instagram, InstagramError, to_jpeg
@@ -32,6 +33,8 @@ FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 MIB = 1024 * 1024
 SHOP_FIELDS = ("shop", "instagramId", "businessHours", "booking")
 FIELDS = (*SHOP_FIELDS, "prompt")
+AD_REQUEST_RETENTION = 1800
+AD_CANCEL_PATH = re.compile(r"/api/ads/requests/([^/]+)/cancel")
 CHAT_PREFIX = "/api/ad-sessions/"
 INSTAGRAM_SECTION = "/mypage.html?section=instagram"
 INSTAGRAM_MEDIA = "/api/instagram/media/"
@@ -39,6 +42,8 @@ SIGNUP_PASSWORD_PATH = "/api/auth/signup/password"
 SIGNUP_GRANT_TTL = 600
 signup_grants = {}
 signup_grants_lock = Lock()
+ad_requests = {}
+ad_requests_lock = Lock()
 
 
 class ApiError(Exception):
@@ -318,7 +323,7 @@ class WebHandler(SimpleHTTPRequestHandler):
         fields, files = {}, []
         for part in self.read_multipart():
             name = part.get_param("name", header="content-disposition")
-            if name in (*FIELDS, "session_id") and not part.get_filename():
+            if name in (*FIELDS, "session_id", "request_id") and not part.get_filename():
                 fields[name] = part.get_payload(decode=True).decode("utf-8", errors="replace").strip()
             elif name == "images" and part.get_filename():
                 files.append(part)
@@ -327,8 +332,8 @@ class WebHandler(SimpleHTTPRequestHandler):
         return fields, files[0]
 
     # 채팅 잠금 안에서 최초 생성의 성공 여부를 확인합니다.
-    def generate(self):
-        fields, photo = self.generation_inputs()
+    def generate(self, inputs=None):
+        fields, photo = inputs if inputs is not None else self.generation_inputs()
         session_id = fields.pop("session_id", uuid4().hex)
         current = self.ensure_chat(session_id)
         if current and current["result"]:
@@ -340,7 +345,7 @@ class WebHandler(SimpleHTTPRequestHandler):
         draft["submittedFields"] = fields
         self.store.save(session_id, self.browser_owner(), draft, self.photo_record(photo))
         result_id = uuid4().hex
-        images = self.model.generate(fields, photo.get_payload(decode=True), photo.get_content_type()) if self.model else [
+        images = self.call_ad_model(self.model.generate, fields, photo.get_payload(decode=True), photo.get_content_type(), generate=True) if self.model else [
             (kind, sample_png(kind, index))
             for index, kind in enumerate(("price_table", "nail_tip", "nail_tip"))
         ]
@@ -454,8 +459,11 @@ class WebHandler(SimpleHTTPRequestHandler):
         return value.strip()
 
     # 기존 한 장 수정 요청과 여러 장 수정 요청을 처리합니다.
-    def edit(self):
-        data = self.read_json()
+    def edit(self, data=None):
+        if data is None:
+            data = self.read_json()
+        if self.model is None:
+            self.mock_error()
         if "images" in data:
             return self.edit_batch(data)
 
@@ -531,6 +539,8 @@ class WebHandler(SimpleHTTPRequestHandler):
             except ApiError as error:
                 results.append({"image_id": target[0], "error": error.body})
             except ModelError as error:
+                if error.status == HTTPStatus.GATEWAY_TIMEOUT:
+                    raise
                 if error.status == HTTPStatus.TOO_MANY_REQUESTS:
                     queue_error = error
                 body = ApiError(error.code, str(error), error.status, field=error.field).body
@@ -549,7 +559,7 @@ class WebHandler(SimpleHTTPRequestHandler):
             if not image_prompt:
                 raise ApiError("INVALID_INPUT", "가격표에는 이미지별 수정 프롬프트를 사용해 주세요.", field="image_prompt")
             common_prompt = ""
-        content = self.model.edit(image["content"], common_prompt, image_prompt) if self.model else sample_png(kind, 3 + version)
+        content = self.call_ad_model(self.model.edit, image["content"], common_prompt, image_prompt) if self.model else sample_png(kind, 3 + version)
         return create_image(self.store, session_id, kind, content)
 
     # 게시 순서대로 현재 사용자의 채팅 이미지 원본을 반환합니다.
@@ -705,6 +715,56 @@ class WebHandler(SimpleHTTPRequestHandler):
         finally:
             self.store.delete_instagram_media(keys)
 
+    # 요청마다 서버에서 발급한 호출 ID로 현재 실행 중인 장을 추적합니다.
+    def call_ad_model(self, operation, *args, generate=False):
+        job = getattr(self, "ad_request", None)
+        if job is None:
+            return operation(*args)
+        with job.calling(generate=generate) as request_id:
+            return operation(*args, request_id=request_id)
+
+    # 대기 중인 시도까지 취소할 수 있도록 DB 쓰기 잠금보다 먼저 등록합니다.
+    @contextmanager
+    def track_ad_request(self, owner, request_id):
+        request_id = self.parse_ad_request_id(request_id)
+        job = AdRequest(self.model, owner, request_id)
+        with ad_requests_lock:
+            now = monotonic()
+            for expired_id in [key for key, entry in ad_requests.items() if entry.expires is not None and entry.expires <= now]:
+                del ad_requests[expired_id]
+            if request_id in ad_requests:
+                raise ApiError("REQUEST_IN_PROGRESS", "이미 사용한 요청 ID입니다.", HTTPStatus.CONFLICT)
+            ad_requests[request_id] = job
+        self.ad_request = job
+        try:
+            yield job
+        finally:
+            self.ad_request = None
+            with ad_requests_lock:
+                job.expires = monotonic() + AD_REQUEST_RETENTION
+
+    # 소유 계정에 속한 시도만 중지하고 저장용 잠금을 사용하지 않습니다.
+    def cancel_ad_request(self, request_id):
+        try:
+            owner = self.browser_owner()
+        except AuthError as error:
+            if error.status == HTTPStatus.UNAUTHORIZED:
+                raise ApiError("UNAUTHORIZED", "로그인이 필요합니다.", error.status) from error
+            raise
+        with ad_requests_lock:
+            job = ad_requests.get(self.parse_ad_request_id(request_id))
+            if job is None or job.owner != owner or (job.expires is not None and job.expires <= monotonic()):
+                raise ApiError("NOT_FOUND", "요청한 작업을 찾을 수 없습니다.", HTTPStatus.NOT_FOUND)
+            if job.expires is None:
+                job.cancel()
+
+    # URL과 요청 본문에서 같은 광고 시도 ID를 사용합니다.
+    def parse_ad_request_id(self, value):
+        try:
+            return str(UUID(value))
+        except (AttributeError, TypeError, ValueError) as error:
+            raise ApiError("INVALID_INPUT", "요청 ID 형식을 확인해 주세요.", field="request_id") from error
+
     # 인증한 요청마다 독립 DB 연결을 사용합니다.
     @contextmanager
     def request_store(self):
@@ -715,15 +775,33 @@ class WebHandler(SimpleHTTPRequestHandler):
         finally:
             self.store.db.close()
 
-    # 쓰기만 계정 단위로 직렬화하여 읽기 요청은 모델 응답을 기다리지 않습니다.
-    def run_api(self, action, status=HTTPStatus.OK, *, write=False):
+    # 모델 작업의 요청 본문을 검증하고 쓰기 트랜잭션을 실행합니다.
+    def execute_api(self, action, owner, write, ad_inputs):
+        if ad_inputs is None:
+            with self.store.db.transaction() if write else nullcontext():
+                if write:
+                    self.store.lock_owner(owner)
+                return action()
+        inputs = ad_inputs()
+        fields = inputs[0] if isinstance(inputs, tuple) else inputs
+        # 업데이트 전 프런트에서 보낸 요청에도 서빙용 UUID를 발급합니다.
+        request_id = fields.pop("request_id") if "request_id" in fields else str(uuid4())
+        with self.track_ad_request(owner, request_id) as job:
+            with self.store.db.transaction():
+                self.store.lock_owner(owner)
+                job.check()
+                result = action(inputs)
+                job.finish()
+                return result
+
+    # 쿠키를 검증하고 각 API 처리 결과를 HTTP 응답으로 변환합니다.
+    def run_api(self, action, status=HTTPStatus.OK, *, write=False, ad_inputs=None, use_store=True):
         try:
-            with self.request_store() as owner:
-                transaction = self.store.db.transaction() if write else nullcontext()
-                with transaction:
-                    if write:
-                        self.store.lock_owner(owner)
-                    result = action()
+            if use_store:
+                with self.request_store() as owner:
+                    result = self.execute_api(action, owner, write, ad_inputs)
+            else:
+                result = action()
             body = json.dumps(result, ensure_ascii=False).encode() if result is not None else b""
             self.reply(status, body)
         except ApiError as error:
@@ -741,8 +819,6 @@ class WebHandler(SimpleHTTPRequestHandler):
 
     # 생성, 수정, 미리보기 문구 요청을 분기합니다.
     def do_POST(self):
-        routes = {"/api/ads/generate": self.generate, "/api/ads/edit": self.edit,
-                  "/api/ads/preview/copy": self.copy}
         path = urlsplit(self.path).path
         auth_routes = {
             "/api/auth/signup": self.signup, "/api/auth/login": self.login,
@@ -759,16 +835,30 @@ class WebHandler(SimpleHTTPRequestHandler):
         }
         if path in instagram_routes:
             return self.run_api(instagram_routes[path], write=path == "/api/instagram/connect")
-        route = routes.get(path)
-        self.run_api(lambda: self.run_ad(route), write=path in ("/api/ads/generate", "/api/ads/edit"))
+        self.run_ad(path)
 
-    # 광고 작업 검증 전에 요청 전체의 목업 오류를 적용합니다.
-    def run_ad(self, route):
-        if not route:
-            raise ApiError("NOT_FOUND", "요청 경로를 찾을 수 없습니다.", HTTPStatus.NOT_FOUND)
-        if self.model is None and route != self.generate:
+    # 취소는 활성 시도의 메모리 상태만 확인하므로 쓰기 잠금과 독립적으로 응답합니다.
+    def run_ad(self, path):
+        if cancel := AD_CANCEL_PATH.fullmatch(path):
+            return self.run_api(lambda: self.cancel_ad_request(cancel[1]), HTTPStatus.ACCEPTED, use_store=False)
+        if path == "/api/ads/generate":
+            return self.run_api(self.generate, ad_inputs=self.generation_inputs)
+        if path == "/api/ads/edit":
+            return self.run_api(self.edit, ad_inputs=self.read_json)
+        if path == "/api/ads/preview/copy":
+            return self.run_api(self.run_copy)
+        return self.run_api(self.unknown_ad_route, use_store=False)
+
+    # 미리보기 문구의 예시 오류를 실제 처리 전에 적용합니다.
+    def run_copy(self):
+        if self.model is None:
             self.mock_error()
-        return route()
+        return self.copy()
+
+    # 미등록 경로는 기존과 같이 세션 검증 후 404를 반환합니다.
+    def unknown_ad_route(self):
+        self.browser_owner()
+        raise ApiError("NOT_FOUND", "요청 경로를 찾을 수 없습니다.", HTTPStatus.NOT_FOUND)
 
     # 채팅 초안 저장 요청을 처리합니다.
     def do_PUT(self):

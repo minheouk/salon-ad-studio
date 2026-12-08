@@ -1,12 +1,16 @@
 """웹 백엔드에서 모델 서버의 파일 기반 생성 API를 호출합니다."""
 
 import json
+import logging
 from http import HTTPStatus
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
+LOGGER = logging.getLogger(__name__)
+CANCEL_TIMEOUT = 8
 DOWNLOAD_TIMEOUT = 70
 MODEL_TIMEOUTS = {"generate": 900, "edit": 360, "copy": 180}
 MAX_JSON_BYTES = 1024 * 1024
@@ -54,6 +58,11 @@ def invalid_response():
     return ModelError("INVALID_MODEL_RESPONSE", "모델 서버 응답을 읽지 못했습니다. 다시 시도해 주세요.")
 
 
+# 서빙과 웹에서 발생한 시간 초과를 같은 응답으로 표시합니다.
+def generation_timeout():
+    return ModelError("GENERATION_TIMEOUT", "요청 시간이 초과됐습니다. 다시 시도해 주세요.", 504)
+
+
 # 모델의 공개 오류 코드와 Retry-After를 웹 API로 전달합니다.
 def response_error(error):
     try:
@@ -62,7 +71,7 @@ def response_error(error):
     except (ValueError, OSError):
         data = {}
     if error.code == 504:
-        return ModelError("GENERATION_TIMEOUT", "요청 시간이 초과됐습니다. 다시 시도해 주세요.", 504)
+        return generation_timeout()
     if not 400 <= error.code <= 599:
         return invalid_response()
     data = data if isinstance(data, dict) else {}
@@ -117,7 +126,7 @@ class ModelAPI:
                 raise response_error(error) from None
         except (URLError, OSError) as error:
             if isinstance(error, TimeoutError) or isinstance(getattr(error, "reason", None), TimeoutError):
-                raise ModelError("GENERATION_TIMEOUT", "요청 시간이 초과됐습니다. 다시 시도해 주세요.", 504) from error
+                raise generation_timeout() from error
             raise ModelError("MODEL_UNAVAILABLE", "모델 서버에 연결하지 못했습니다. 다시 시도해 주세요.") from error
         if len(content) > limit:
             raise invalid_response()
@@ -128,6 +137,27 @@ class ModelAPI:
         body, content_type = multipart(fields, files)
         return self.fetch(Request(urljoin(self.base_url, endpoint), data=body,
                                   headers={"Content-Type": content_type}), timeout=MODEL_TIMEOUTS[endpoint])
+
+    # 취소 응답은 진단에만 사용하며 원래 요청의 타임아웃을 유지합니다.
+    def cancel(self, request_id):
+        url = urljoin(self.base_url, f"requests/{quote(request_id, safe='')}/cancel")
+        try:
+            with self.opener.open(Request(url, method="POST"), timeout=CANCEL_TIMEOUT) as response:
+                content = response.read(MAX_JSON_BYTES + 1)
+                if response.status != HTTPStatus.OK or len(content) > MAX_JSON_BYTES:
+                    raise invalid_response()
+                result = decode_json(content)
+                if result.get("requestId") != request_id or result.get("status") not in (
+                    "cancelled", "already_finished",
+                ):
+                    raise invalid_response()
+        except HTTPError as error:
+            with error:
+                LOGGER.warning("서빙 취소 요청이 HTTP %s로 응답했습니다.", error.code)
+        except ModelError:
+            LOGGER.warning("서빙 취소 응답이 계약과 일치하지 않습니다.")
+        except (OSError, HTTPException):
+            LOGGER.warning("서빙 취소 요청을 전달하지 못했습니다.")
 
     # 다운로드는 모델 서버와 같은 출처의 서명 URL로 제한합니다.
     def download(self, item):
@@ -143,7 +173,9 @@ class ModelAPI:
         return png(self.fetch(Request(url))[1])
 
     # 가격표와 이미지 순서를 검증한 후 서버 보관용 파일을 넘깁니다.
-    def generate(self, fields, photo, mime):
+    def generate(self, fields, photo, mime, *, request_id=None):
+        if request_id is not None:
+            fields = {**fields, "requestId": request_id}
         extension = "png" if mime == "image/png" else "jpg"
         _, content = self.post("generate", fields, [("images", f"input.{extension}", mime, photo)])
         items = decode_json(content).get("results")
@@ -156,9 +188,11 @@ class ModelAPI:
         return [(kind, self.download(item)) for kind, item in zip(kinds, items)]
 
     # 단건 수정 응답의 result.url로 수정본을 바로 내려받습니다.
-    def edit(self, image, common_prompt, image_prompt):
+    def edit(self, image, common_prompt, image_prompt, *, request_id=None):
         fields = {name: value for name, value in
                   (("commonPrompt", common_prompt), ("imagePrompt", image_prompt)) if value}
+        if request_id is not None:
+            fields["requestId"] = request_id
         _, content = self.post("edit", fields, [("image", "edit.png", "image/png", image)])
         return self.download(decode_json(content).get("result"))
 
