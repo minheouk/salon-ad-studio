@@ -282,13 +282,9 @@ class RunReport:
 
     def share(self):
         """Langfuse 로 숫자만 보내요 (키가 있을 때만). 엑셀 저장(save)과 따로라 서빙 API 로 돌린 생성도 기록돼요."""
-        if not tracing_on():
-            return
-        try:
+        if tracing_on():
             summary, items, steps, _ = self.rows()
             share_run(self.id, summary, items, steps)
-        except Exception as e:
-            print(f"  ! Langfuse 로 보낼 실행 기록을 만들지 못했어요: {type(e).__name__}: {e}")
 
     def save(self):
         """reports/ 에 이번 실험 엑셀 + 누적 엑셀. 실패해도 생성 결과에는 영향 없어요."""

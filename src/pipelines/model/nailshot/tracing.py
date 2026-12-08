@@ -57,10 +57,6 @@ def _num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def _warn(what, e):
-    print(f"  ! Langfuse 에 {what} 기록을 보내지 못했어요 (생성에는 영향 없음): {type(e).__name__}: {e}")
-
-
 @contextmanager
 def call_name(name):
     """이 안에서 부르는 OpenAI 호출의 Langfuse 이름을 바꿔요 (예: 인스타 게시물 작성).
@@ -72,37 +68,8 @@ def call_name(name):
         _call_name.reset(token)
 
 
-class _Call:
-    """record_call 이 감싸는 generation 1개. Langfuse 가 실패해도 예외를 밖으로 내지 않아요."""
-
-    def __init__(self, name, model):
-        self.name, self.gen = _call_name.get() or name, None
-        lf = langfuse_client()
-        if lf is not None:
-            self._safe(lambda: setattr(self, "gen", lf.start_observation(
-                name=self.name, as_type="generation", model=model)))
-
-    def _safe(self, fn):
-        try:
-            fn()
-        except Exception as e:
-            _warn(self.name, e)
-
-    def __call__(self, tokens_in, tokens_out, usd):
-        """토큰 · 비용 기록 (usd 가 None 이면 비용은 비워요)."""
-        if self.gen is None:
-            return
-        usage = {k: int(v) for k, v in (("input", tokens_in), ("output", tokens_out)) if _num(v)}
-        self._safe(lambda: self.gen.update(usage_details=usage or None,
-                                           cost_details={"total": float(usd)} if _num(usd) else None))
-
-    def failed(self, e):
-        if self.gen is not None:
-            self._safe(lambda: self.gen.update(level="ERROR", status_message=f"{type(e).__name__}: {str(e)[:300]}"))
-
-    def end(self):
-        if self.gen is not None:
-            self._safe(self.gen.end)
+def _no_record(tokens_in, tokens_out, usd):
+    pass
 
 
 @contextmanager
@@ -111,16 +78,24 @@ def record_call(name, model):
         with record_call("OpenAI-image-edit", model) as rec:
             r = client.images.edit(...)
             rec(입력 토큰, 출력 토큰, usd 또는 None)
-    입력 · 출력은 넣지 않아요. 호출이 실패하면 ERROR 와 오류 메시지만 남기고 예외는 그대로 올려요.
-    키가 없거나 Langfuse 가 실패해도 호출은 그대로 진행돼요."""
-    call = _Call(name, model)
+    입력 · 출력은 넣지 않아요. 호출이 실패하면 ERROR 와 오류 메시지만 남기고 예외는 그대로 올려요."""
+    lf = langfuse_client()
+    if lf is None:
+        yield _no_record
+        return
+    gen = lf.start_observation(name=_call_name.get() or name, as_type="generation", model=model)
+
+    def rec(tokens_in, tokens_out, usd):
+        usage = {k: int(v) for k, v in (("input", tokens_in), ("output", tokens_out)) if _num(v)}
+        gen.update(usage_details=usage or None, cost_details={"total": float(usd)} if _num(usd) else None)
+
     try:
-        yield call
+        yield rec
     except Exception as e:
-        call.failed(e)
+        gen.update(level="ERROR", status_message=f"{type(e).__name__}: {str(e)[:300]}")
         raise
     finally:
-        call.end()
+        gen.end()
 
 
 def _end(obs, seconds):
@@ -176,4 +151,4 @@ def share_run(report_id, summary, items, steps):
         send_run(lf, report_id, summary, items, steps)
         print(f"  Langfuse 로 실행 숫자 기록 보내는 중: nailshot 실험 {report_id}")
     except Exception as e:
-        _warn("실행", e)
+        print(f"  ! Langfuse 에 실험 기록을 보내지 못했어요: {type(e).__name__}: {e}")
