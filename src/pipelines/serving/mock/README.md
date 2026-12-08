@@ -19,6 +19,7 @@ python3 -m src.pipelines.serving.mock.server --port 8004
 
 - 서버는 `127.0.0.1`에서만 받습니다. **외부에 포트를 열지 않습니다.** VM에서 띄웠다면 SSH 포트 전달로 내 PC에서 접속합니다.
 - 팀 VM에서 오래 켜 둘 때는 `tmux` 안에서 실행합니다. `Ctrl+B`를 누른 뒤 `D`를 누르면 서버는 켜 둔 채로 빠져나옵니다.
+- `--require-request-id`를 붙이면 `/generate`·`/edit`에서 `requestId`가 없을 때 `400 INVALID_REQUEST_ID`로 거절합니다. **웹 백엔드가 `requestId`를 보내는 버전을 배포했다고 알려 온 뒤에** 붙입니다. 그 전에는 `requestId`가 없어도 받고, 보냈는데 UUID 형식이 아니면 거절합니다.
 - 종료는 실행한 터미널에서 `Ctrl+C`를 누릅니다. 결과는 메모리에만 있어서 서버를 끄면 모두 사라집니다.
 
 ## 웹 백엔드에서 연결하기
@@ -55,12 +56,13 @@ python3 -m src.pipelines.serving.mock.server --port 8004
    실패(502)·시간 초과(504)·대기열 가득(429) → 사용자가 다시 시도할 때만 같은 요청을 다시 보냄
 3. 결과 수정 단계               → POST /edit: 이미지 1장씩 수정, 응답의 result.url로 내려받음
 4. 게시 미리보기                 → POST /copy: 고른 최종 이미지로 광고 문구 생성
+웹 타임아웃                      → POST /requests/{requestId}/cancel: 생성·수정 중지 (AI-04)
 ```
 
 - **결과 수정 단계에서는 이미지만 다룹니다.** 광고 문구는 만들지 않습니다.
 - **광고 문구는 게시 미리보기에서 만듭니다.** 사용자가 게시할 이미지를 다 고른 뒤 웹 백엔드가 `/copy`를 따로 부릅니다.
   - 순서만 바뀌면 문구를 그대로 쓰고, 이미지 구성이 바뀌면 사용자가 다시 만들지 고를 수 있습니다 (웹에서 판단).
-- 상태 조회, 취소, 재시도 API는 없습니다.
+- 상태 조회와 재시도 API는 없습니다. 중지는 웹 타임아웃 때만 [타임아웃 자동 중지](#타임아웃-자동-중지-post-requestsrequestidcancel)로 요청합니다.
 
 ### 재시도
 
@@ -84,6 +86,7 @@ curl -X POST http://127.0.0.1:8004/generate \
   -F "businessHours=화~일 11:00–20:00 / 월 휴무" \
   -F "booking=https://example.com/reserve" \
   -F "prompt=겨울 분위기의 12월 이달의 아트를 만들어 주세요." \
+  -F "requestId=c139af41-16d1-40f8-b61e-bf60d4f1da34" \
   -F "images=@winter-nail.jpg"
 ```
 
@@ -92,6 +95,7 @@ curl -X POST http://127.0.0.1:8004/generate \
 | `images` | 정확히 1장, PNG 또는 JPG, 10MB 이하 |
 | `prompt` | 필수. 앞뒤 공백을 뺀 뒤 1~200자. 비어 있으면 `400 EMPTY_PROMPT` |
 | `shop`, `instagramId`, `businessHours`, `booking` | `/generate`에서는 받기만 하고 쓰지 않습니다. 형식 검사는 웹 백엔드가 합니다 |
+| `requestId` | 웹 백엔드가 요청마다 만드는 UUID. 중지 요청에 같은 ID를 씁니다. UUID 형식이 아니면 `400 INVALID_REQUEST_ID`. 지금은 없어도 받고, 웹 배포 후 `--require-request-id`로 필수로 바꿉니다 |
 
 - **실험 환경에서는 빈 값과 이미지 미첨부를 허용하지만, 실제 서비스는 모든 필드가 필수이고 빈 값을 받지 않습니다.** 목업은 실제 서비스 규칙을 따릅니다.
 
@@ -150,7 +154,8 @@ API 명세의 AI-02입니다. **결과 수정 단계에서** 웹 백엔드가 �
 curl -X POST http://127.0.0.1:8004/edit \
   -F "image=@nail-tip-2.png;type=image/png" \
   -F "commonPrompt=전체 배경을 밝게 바꿔 주세요." \
-  -F "imagePrompt=손톱 글리터를 더 반짝이게 해 주세요."
+  -F "imagePrompt=손톱 글리터를 더 반짝이게 해 주세요." \
+  -F "requestId=c139af41-16d1-40f8-b61e-bf60d4f1da34"
 ```
 
 필드 이름은 웹에서 먼저 정한 이름(명세 AI-02)을 그대로 씁니다.
@@ -160,6 +165,7 @@ curl -X POST http://127.0.0.1:8004/edit \
 | `image` | O | 수정할 이미지 정확히 1장. 웹 백엔드가 보관한 결과 파일. PNG 또는 JPG, 10MB 이하. `/generate`·`/copy`와 달리 `images`가 아닙니다 |
 | `commonPrompt` | 둘 중 하나 이상 | 공통 지시. 여러 장에 똑같이 적용할 수정 내용 |
 | `imagePrompt` | 둘 중 하나 이상 | 개별 지시. 이 이미지에만 적용할 수정 내용 |
+| `requestId` | O (웹 배포 후) | 이미지별 `/edit` 호출마다 새로 만드는 UUID. 규칙은 `/generate`와 같습니다 |
 
 - 입력하지 않은 프롬프트 필드는 보내지 않습니다. 둘 다 없으면 `400 EMPTY_PROMPT`(`field`: `commonPrompt`)입니다.
 - 보낸 값은 `/generate`의 `prompt`와 같은 규칙(앞뒤 공백을 뺀 뒤 1~200자)으로 검사합니다. 보냈는데 비어 있으면 `400 EMPTY_PROMPT`이고, `field`에 그 필드 이름이 들어갑니다.
@@ -220,6 +226,27 @@ curl -X POST http://127.0.0.1:8004/copy \
 ```
 
 오류 응답 형식은 `POST /generate`와 같습니다. 이미지 장수가 1~13장이 아니면 `400 PHOTO_COUNT`(`field`: `images`)입니다.
+
+## 타임아웃 자동 중지: `POST /requests/{requestId}/cancel`
+
+API 명세의 AI-04입니다. 웹 백엔드가 자기 대기 한도(`/generate` 900초, `/edit` 360초)를 넘겼을 때, 생성·수정에 보낸 것과 같은 `requestId`로 부릅니다. 요청 본문은 없습니다.
+
+```sh
+curl -X POST http://127.0.0.1:8004/requests/c139af41-16d1-40f8-b61e-bf60d4f1da34/cancel
+```
+
+| HTTP | 응답 | 언제 |
+|---|---|---|
+| 200 | `{"requestId": "...", "status": "cancelled"}` | 대기 중이던 요청은 시작하지 않고, 처리 중이던 요청은 진행 중인 단계가 끝난 뒤 멈춤. 같은 ID로 다시 보내도 같은 응답 |
+| 200 | `{"requestId": "...", "status": "already_finished"}` | 성공·실패·시간 초과로 이미 끝난 요청. 오류가 아닙니다 |
+| 404 | `REQUEST_NOT_FOUND` (`field`: `null`) | 이 `requestId`로 받은 요청이 없음 (아직 도착 전이거나, 서버 재시작·24시간 경과로 기록이 사라짐) |
+| 400 | `INVALID_REQUEST_ID` (`field`: `requestId`) | 경로의 `requestId`가 UUID 형식이 아님 |
+
+- 중지된 원래 `/generate`·`/edit` 요청은 `504 TIMEOUT`으로 끝나고 결과를 보관하지 않습니다. 어느 응답을 받든 웹은 이 ID의 결과를 쓰지 않습니다.
+- **"중지 완료"는 이미 보낸 OpenAI 호출까지 끊는다는 뜻이 아닙니다.** 실제 모델에서는 진행 중인 호출이 끝날 때까지 실행되고 그 비용은 나갑니다. 그 뒤 단계로 넘어가지 않습니다.
+- 목업은 3초 대기 중에 중지 요청을 받으면 바로 `504 TIMEOUT`으로 끝냅니다.
+- 서버 상한이 웹 대기 한도보다 짧아서, 실제로는 대부분 `already_finished`가 옵니다.
+- `requestId`는 결과와 같이 24시간 기억합니다. `/copy`는 중지 대상이 아니라 `requestId`를 받지 않습니다.
 
 ## 시간 초과
 
@@ -294,6 +321,7 @@ Retry-After: 60
 | 400 | `RESOLUTION_TOO_LOW` | `images` (`/edit`은 `image`) | 짧은 변이 512px 미만 |
 | 400 | `RESOLUTION_TOO_HIGH` | `images` (`/edit`은 `image`) | 긴 변이 8192px 초과 |
 | 400 | `PRICE_TABLE_NOT_EDITABLE` | `commonPrompt` 또는 `imagePrompt` | 가격표의 매장 이름이나 가격을 바꿔 달라고 요청함 |
+| 400 | `INVALID_REQUEST_ID` | `requestId` | `/generate`·`/edit`의 `requestId`가 UUID 형식이 아님, 또는 `--require-request-id`로 켰는데 없음. 중지 요청 경로의 ID가 UUID가 아닐 때도 같음 |
 | 413 | `BODY_TOO_LARGE` | `null` | 요청 전체가 한도를 넘음. `/generate`·`/edit` 11MB(사진 10MB + 텍스트 여유 1MB), `/copy` 131MB(13장 × 10MB + 1MB, 임시) |
 | 415 | `INVALID_FORM` | `null` | `Content-Type`이 `multipart/form-data`가 아님 |
 
@@ -309,6 +337,7 @@ Retry-After: 60
 | 403 | `INVALID_SIGNATURE` | 다운로드 주소가 올바르지 않음 |
 | 403 | `URL_EXPIRED` | 다운로드 주소의 24시간이 지남 |
 | 404 | `RESULT_NOT_FOUND` | 없는 결과이거나 24시간 보관이 끝남 |
+| 404 | `REQUEST_NOT_FOUND` | 중지 요청의 `requestId`로 받은 요청이 없음 |
 | 404 | `NOT_FOUND` | 없는 주소 |
 
 ## 손상된 파일과 해상도 처리

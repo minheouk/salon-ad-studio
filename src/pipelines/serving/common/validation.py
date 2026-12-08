@@ -3,6 +3,7 @@
 이미지는 Pillow 없이 파일 구조(시그니처, 청크, 마커)만 읽어서 손상 여부와 해상도를 확인한다.
 """
 
+import re
 import struct
 import zlib
 from dataclasses import dataclass
@@ -18,6 +19,9 @@ MAX_PROMPT_CHARS = 200
 MIN_SIDE = 512
 # 48MP 이상 원본처럼 긴 변이 8192px을 넘는 사진은 받지 않는다. 일반 휴대폰 사진(12MP, 4032px)은 통과한다.
 MAX_SIDE = 8192
+
+# 웹 백엔드가 /generate·/edit마다 만드는 요청 ID. 같은 ID로 AI-04 중지를 요청한다.
+REQUEST_ID_PATTERN = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 JPEG_SIGNATURE = b"\xff\xd8\xff"
@@ -54,6 +58,17 @@ class Photo:
     format: str
     width: int
     height: int
+
+
+def check_request_id(value: str | None, required: bool) -> str | None:
+    """requestId는 UUID 형식(8-4-4-4-12)만 받는다. required가 아니면 보내지 않아도 된다."""
+    if value is None and not required:
+        return None
+    if value is None:
+        raise ApiError("INVALID_REQUEST_ID", "requestId가 없습니다. UUID 형식으로 보내 주세요.", field="requestId")
+    if not REQUEST_ID_PATTERN.fullmatch(value):
+        raise ApiError("INVALID_REQUEST_ID", "requestId는 UUID 형식이어야 합니다.", field="requestId")
+    return value
 
 
 def check_prompt(prompt: object, field: str = "prompt") -> str:

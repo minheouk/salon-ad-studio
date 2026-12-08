@@ -11,7 +11,7 @@ from email import policy
 from email.parser import BytesParser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from src.pipelines.serving.common.generation import (
     COPY,
@@ -32,6 +32,7 @@ from src.pipelines.serving.common.validation import (
     check_edit_instructions,
     check_photos,
     check_prompt,
+    check_request_id,
 )
 
 # 외부에 포트를 열지 않는다. VM에서는 SSH 포트 전달로만 접속한다.
@@ -52,6 +53,10 @@ MAX_BODY_BYTES = {
     COPY: MAX_COPY_IMAGES * MAX_FILE_BYTES + EXTRA_BODY_BYTES,
 }
 RESULT_PATH = re.compile(r"/api/results/([0-9a-f]{32})/([0-9]+)")
+# AI-04: 웹 타임아웃 때 보내는 중지 요청. 요청 본문은 없다.
+CANCEL_PATH = re.compile(r"/requests/([^/]+)/cancel")
+# requestId를 받는 생성 종류. /copy는 중지 대상이 아니라 받지 않는다.
+CANCELLABLE = {IMAGES, EDIT}
 
 
 def parse_form(content_type: str, body: bytes) -> tuple[dict[str, str], dict[str, list[bytes]]]:
@@ -127,15 +132,29 @@ def generation_view(done: Generation) -> dict:
 
 class ApiHandler(BaseHTTPRequestHandler):
     generator: Generator
+    # /generate·/edit에 requestId를 꼭 받을지. 웹 백엔드가 requestId를 보내는 버전을 배포했다고 알려 오면 켠다.
+    require_request_id = False
 
     def do_POST(self) -> None:
         try:
-            kind = GENERATE_ROUTES.get(urlsplit(self.path).path)
+            path = urlsplit(self.path).path
+            cancel = CANCEL_PATH.fullmatch(path)
+            if cancel:
+                self.send_json(HTTPStatus.OK, self.cancel(unquote(cancel[1])))
+                return
+            kind = GENERATE_ROUTES.get(path)
             if kind is None:
                 raise ApiError("NOT_FOUND", "없는 주소입니다.", 404)
             self.send_json(HTTPStatus.OK, generation_view(self.generate(kind)))
         except ApiError as error:
             self.send_error_json(error)
+
+    def cancel(self, request_id: str) -> dict:
+        # 본문은 쓰지 않는다. 혹시 보냈다면 읽지 않은 데이터가 다음 요청에 섞이지 않게 연결을 닫는다.
+        if int(self.headers.get("Content-Length") or 0):
+            self.close_connection = True
+        check_request_id(request_id, required=True)
+        return {"requestId": request_id, "status": self.generator.cancel(request_id)}
 
     def do_GET(self) -> None:
         try:
@@ -152,9 +171,12 @@ class ApiHandler(BaseHTTPRequestHandler):
         fields, files = self.read_form(MAX_BODY_BYTES[kind])
         # 처리 시간은 요청 본문을 다 받은 뒤부터 잰다. 업로드 시간은 넣지 않는다.
         received_at = time.monotonic()
+        request_id = None
+        if kind in CANCELLABLE:
+            request_id = check_request_id(fields.get("requestId"), self.require_request_id)
         # 매장 정보 형식 검사는 웹 백엔드가 한다. 서빙은 받은 값을 그대로 쓴다.
         INPUT_CHECKS[kind](fields, files)
-        return self.generator.generate(Job(kind, fields, files[FILE_FIELD[kind]], received_at))
+        return self.generator.generate(Job(kind, fields, files[FILE_FIELD[kind]], received_at, request_id))
 
     def read_form(self, max_body_bytes: int) -> tuple[dict[str, str], dict[str, list[bytes]]]:
         length = int(self.headers.get("Content-Length") or 0)
@@ -195,8 +217,9 @@ class ApiHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def serve(generator: Generator, port: int, name: str) -> None:
+def serve(generator: Generator, port: int, name: str, require_request_id: bool = False) -> None:
     ApiHandler.generator = generator
+    ApiHandler.require_request_id = require_request_id
     server = ThreadingHTTPServer((HOST, port), ApiHandler)
     print(f"{name}: http://{HOST}:{port}  (종료: Ctrl+C)")
     try:

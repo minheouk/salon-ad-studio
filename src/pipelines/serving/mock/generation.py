@@ -52,8 +52,8 @@ class MockGenerator(Generator):
         remaining = max(0.0, deadline - time.monotonic())
         # 끝난 뒤 시계를 다시 보지 않고 미리 판단한다. Windows의 monotonic 시계는 해상도가 낮아 경계에서 어긋난다.
         timed_out = TIMEOUT_MARKER in prompt or MOCK_DELAY_SECONDS >= remaining
-        time.sleep(min(MOCK_DELAY_SECONDS, remaining))
-        if timed_out:
+        # 기다리는 중에 중지 요청(AI-04)이 오면 바로 멈춘다. 실제 서버의 "진행 중인 호출이 끝나면 멈춤"을 짧게 흉내 낸다.
+        if job.cancelled.wait(min(MOCK_DELAY_SECONDS, remaining)) or timed_out:
             raise timeout_error(job.kind)
         if FAILED_MARKER in prompt:
             raise failed_error(job.kind)
