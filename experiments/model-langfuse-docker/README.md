@@ -76,10 +76,30 @@ docker run --rm --network host -v "${PWD}:/app" salon-model-lf python -m src.pip
 
 서버는 `127.0.0.1`에만 열리므로 `--network host`가 필요합니다.
 
-**다른 스크립트 실행**
+**직접 만든 실험 스크립트 실행**
+
+지금 레포에서 혼자 실행되는 것은 위 서버뿐입니다. 모델 코드(`src/pipelines/model/`)는 서버가 불러 쓰는 코드라 따로 실행하지 않습니다.
+모델팀이 실험용 파이썬 파일을 새로 만들었을 때 아래처럼 실행합니다. 경로는 **레포 맨 위 기준**으로 적습니다(레포가 컨테이너의 `/app`에 그대로 마운트됩니다).
 
 ```powershell
-docker run --rm -it -v "${PWD}:/app" salon-model-lf python <스크립트 경로>
+# 예: 레포에 experiments/model-test/run_scene.py 를 만든 경우
+docker run --rm -it -v "${PWD}:/app" salon-model-lf python experiments/model-test/run_scene.py
+```
+
+스크립트에서 `from nailshot...`으로 모델 코드를 쓰려면 맨 위에 import 경로를 먼저 넣어야 합니다.
+
+```python
+import sys
+sys.path.insert(0, "src/pipelines/model")
+
+from nailshot.openai_model import OpenAIModel
+```
+
+짧게 돌고 끝나는 스크립트는 끝날 때 Langfuse 기록을 보내야 화면에 남습니다.
+
+```python
+from langfuse import get_client
+get_client().flush()
 ```
 
 > 실제 OpenAI를 부르는 실행은 팀 예산(총 30달러)을 씁니다. 반복이나 배치로 돌리기 전에 예상 비용을 먼저 공유하세요.
