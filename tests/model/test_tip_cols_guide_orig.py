@@ -43,35 +43,30 @@ def hints(xs):
             "bases": [(x, TOP) for x in xs], "wids": [TW * 0.95] * 5, "len": BOT - TOP}
 
 
-FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "set42_2_upright.png")
-# 수집한 사진(42.png)에서 자른 것이라 공개 레포에 올리지 않아요 (규칙 1.4). 사진이 있는 PC 에서만 돌아요
-needs_real_photo = pytest.mark.skipif(not os.path.exists(FIXTURE), reason="실제 세트 사진(로컬 전용)이 없어요")
-REAL_X = [0.21, 0.35, 0.51, 0.67, 0.83]      # 이 세트의 실제 팁 가운데 (제대로 잘린 실행에서 확인)
+def held_row_image():
+    """흰 배경 · 무늬 없는 팁 5개 · 팁 아래 회색 받침 띠 (오른쪽 끝 전에서 끝남) -> 사진.
+    42.png 2번 세트에서 생긴 문제와 같은 구조예요. luna 가로 위치가 오른쪽으로 밀리면 팁 사이 틈 자리가 옆 팁 위나
+    받침 띠 밖에 떨어져서, 그 자리에서는 팁 세로 길이를 믿을 만하게 재지 못해요."""
+    img = Image.new("RGB", (W, H), (245, 245, 245))
+    d = ImageDraw.Draw(img)
+    d.rectangle((0.06 * W, BOT + 1, 0.92 * W, H), fill=(191, 191, 191))
+    for x in TRUE_X:
+        d.ellipse((x * W - TW / 2, TOP, x * W + TW / 2, BOT), fill=(225, 226, 232))
+    return img
 
 
-def real_hints(xs, top=31, bot=108):
-    img = Image.open(FIXTURE)
-    w = img.size[0]
-    px = [x * w for x in xs]
-    return img, {"pts": [(x, (top + bot) / 2) for x in px], "ends": [(x, bot) for x in px],
-                 "bases": [(x, top) for x in px], "wids": [0.14 * w] * 5, "len": bot - top}
-
-
-@needs_real_photo
-def test_stretched_luna_spacing_is_fixed_on_real_set():
-    """이번 문제 그대로: 42.png 2번 세트에서 luna 가 간격을 넓게 잡은 실행 (0.22 ~ 0.88, 새끼 팁이 1/3 비켜 잘림)"""
-    img, h = real_hints([0.22, 0.38, 0.54, 0.71, 0.88])
-    h2, note = check_row(img, h)
-    assert note and "[가로]" in note and "4개 -> 5개" in note
-    got = [p[0] / img.size[0] for p in h2["pts"]]
-    assert all(abs(g - t) < 0.025 for g, t in zip(got, REAL_X)), got
+def test_stretched_luna_spacing_is_fixed_from_photo():
+    """luna 가 간격을 넓게 잡은 실행 (0.22 ~ 0.88, 새끼 팁이 1/3 비켜 잘림) -> 사진에서 잰 실제 가운데로 옮겨요"""
+    h2, note = check_row(held_row_image(), hints([0.22, 0.38, 0.54, 0.71, 0.88]))
+    assert note and "[가로]" in note and "-> 5개" in note
+    got = [p[0] / W for p in h2["pts"]]
+    assert all(abs(g - t) < 0.025 for g, t in zip(got, TRUE_X)), got
     assert [e[0] for e in h2["ends"]] == [p[0] for p in h2["pts"]], "손톱 끝 · 뿌리도 같이 옮겨요"
 
 
-@needs_real_photo
-def test_correct_real_positions_stay():
-    img, h = real_hints([0.20, 0.36, 0.51, 0.67, 0.83])
-    h2, note = check_row(img, h)
+def test_correct_positions_stay_on_held_row():
+    h = hints(TRUE_X)
+    h2, note = check_row(held_row_image(), h)
     assert h2["pts"] == h["pts"] and "[가로]" not in (note or "")
 
 
