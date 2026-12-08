@@ -103,8 +103,8 @@ class CostTracker:
                                       + out * p["output"]) / 1_000_000
         return {"model": model, "input": inp, "cached": cached, "output": out, "reasoning": reasoning, "usd": usd}
 
-    def record(self, usage, model, quality, complexity, size, seconds, hand, analysis=None):
-        """usage(OpenAI 응답) -> 토큰/비용 dict. 기록하고 누적도 올려요."""
+    def image_cost(self, usage, model):
+        """이미지 호출(images.edit) 사용량 -> (토큰 dict, usd 또는 None). 기록은 하지 않아요 (Langfuse 공유에도 써요)."""
         t = {"text_in": 0, "image_in": 0, "text_out": 0, "image_out": 0, "total_tokens": 0}
         if usage is not None:
             ind = _f(usage, "input_tokens_details")
@@ -123,6 +123,12 @@ class CostTracker:
         if p and usage is not None:
             image_usd = (t["text_in"] * p.get("text_in", 0) + t["image_in"] * p.get("image_in", 0)
                          + t["text_out"] * p.get("text_out", 0) + t["image_out"] * p.get("image_out", 0)) / 1_000_000
+        return t, image_usd
+
+    def record(self, usage, model, quality, complexity, size, seconds, hand, analysis=None):
+        """usage(OpenAI 응답) -> 토큰/비용 dict. 기록하고 누적도 올려요."""
+        t, image_usd = self.image_cost(usage, model)
+        p = self.price_for(model)
         # 인식 비용은 인식할 때 따로 기록했어요. 여기서는 '이번 결과에 든 비용' 표시용으로만 더해요.
         an_usd = (analysis or {}).get("billed_usd")
         usd = image_usd

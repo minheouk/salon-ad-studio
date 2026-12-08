@@ -11,6 +11,7 @@ from nailshot.images import b64_jpeg
 from nailshot.luna import LunaMixin
 from nailshot.scene_gen import SceneMixin
 from nailshot.scenes import list_scenes, load_guide_hands, load_ref_hands, scene_contact_sheet
+from nailshot.tracing import record_call
 
 
 def _pick(cli, cli_src, setting, env_key, default, default_src):
@@ -30,11 +31,11 @@ class OpenAIModel(LunaMixin, CheckMixin, GuideMixin, SceneMixin):
         load_dotenv()
         if not os.environ.get("OPENAI_API_KEY"):
             sys.exit("OPENAI_API_KEY 가 없어요. 레포 맨 위 .env 파일에 OPENAI_API_KEY=sk-... 를 넣거나 환경변수로 설정하세요.")
-        from openai import OpenAI
         self.a = a
         src_m, src_e = self._pick_model(a)
         self.dropped = set()          # 이 모델이 받지 않는다고 확인된 옵션
         self.bad_efforts = set()      # (인식 모델, effort) 중 거절된 조합
+        from openai import OpenAI
         self.client = OpenAI(timeout=a.timeout, max_retries=2)
         self.slots = threading.Semaphore(max(1, a.concurrency))   # 동시에 보내는 요청 수 (요금/속도 제한 보호)
         self.analysis_cache = {}
@@ -49,6 +50,25 @@ class OpenAIModel(LunaMixin, CheckMixin, GuideMixin, SceneMixin):
         print(f"한 번에 올릴 수 있는 사진: {a.settings['banner']['max_designs']}장")
         print(f"지금까지 사용: 오늘 {s['today']['count']}장 {fmt_cost(s['today']['usd'], s['today']['krw'])}"
               f" · 전체 {s['total']['count']}장 {fmt_cost(s['total']['usd'], s['total']['krw'])}")
+
+    # Langfuse 기록 (키가 있을 때만, tracing.record_call): OpenAI 호출 1번 = generation 1개.
+    # 모델 · 토큰 · 비용(prices.json, 엑셀 보고서와 같은 값) · 걸린 시간 · 오류만 넣고 프롬프트 · 사진 · 답변은 넘기지 않아요.
+    def _responses(self, kw, model, effort):
+        """인식(luna) · 게시물 글 호출 -> Langfuse generation OpenAI-generation (tracing.call_name 으로 이름을 바꿀 수 있어요)."""
+        with record_call("OpenAI-generation", model) as rec:
+            r = super()._responses(kw, model, effort)
+            u = self.cost.text_cost(getattr(r, "usage", None), model)
+            rec(u["input"], u["output"], u["usd"])
+        return r
+
+    def _edit_once(self, kw, st, on_partial_b64):
+        """이미지 생성 · 수정(images.edit) 호출 -> Langfuse generation OpenAI-image-edit."""
+        with record_call("OpenAI-image-edit", kw["model"]) as rec:
+            b64, usage = super()._edit_once(kw, st, on_partial_b64)
+            if usage is not None:
+                t, usd = self.cost.image_cost(usage, kw["model"])
+                rec(t["text_in"] + t["image_in"], t["text_out"] + t["image_out"], usd)
+        return b64, usage
 
     def _pick_model(self, a):
         """이미지 모델 · 구상 강도(complexity) 정하기 -> (모델을 정한 곳, 강도를 정한 곳)"""

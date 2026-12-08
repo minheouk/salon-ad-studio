@@ -85,6 +85,202 @@ def new_sets_only(found, more, aspect=1.0):
     return keep
 
 
+# 세트 간격 검증: luna 가 나눈 세트를 팁 간격으로 다시 확인해요 (luna 다시 부르지 않음 - 비용 · 시간 0)
+#   같은 줄에 놓인 세트들의 팁을 줄 방향으로 늘어놓고 이웃 팁 간격을 재서, 세트 안 간격보다 확실히 넓은 곳 = 세트 경계.
+#   luna 가 옆 세트 팁을 끼워 넣었거나(경계를 건넘) 같은 팁을 두 세트에 넣었으면 간격대로 다시 나눠요.
+#   간격이 애매하면(부채꼴로 겹친 배치 등) luna 결과 그대로.
+SET_GAP_CHECK = True
+SET_GAP_SPLIT = 1.6        # 이웃 팁 간격이 보통 간격(가운데 값)의 이 배 이상이면 세트 경계
+SET_GAP_CLEAR = 1.3        # 세트 안 간격은 모두 이 배 이하여야 '경계가 뚜렷' (아니면 손대지 않아요)
+SET_GAP_DUP = 0.3          # 두 팁 중심이 보통 간격의 이 배보다 가까우면 같은 팁 (두 세트에 중복)
+
+
+def _pca_dir(pts):
+    """점들 -> 가장 길게 늘어선 방향 단위 벡터 (점이 1개 이하면 (1, 0))."""
+    n = len(pts)
+    if n < 2:
+        return 1.0, 0.0
+    mx, my = sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n
+    sxx = sum((p[0] - mx) ** 2 for p in pts)
+    syy = sum((p[1] - my) ** 2 for p in pts)
+    sxy = sum((p[0] - mx) * (p[1] - my) for p in pts)
+    a = 0.5 * math.atan2(2 * sxy, sxx - syy)
+    return math.cos(a), math.sin(a)
+
+
+def _xy(t, aspect):
+    return float(t["x"]), float(t["y"]) * aspect
+
+
+def _has_xy(t):
+    return "x" in t and "y" in t
+
+
+def _set_line_info(st, aspect):
+    """세트 1개 -> (팁 중심 평균, 줄 방향, 팁 길이) 또는 None (팁 2개 미만)."""
+    ps = [_xy(t, aspect) for t in st.get("tips", []) if _has_xy(t)]
+    if len(ps) < 2:
+        return None
+    c = (sum(p[0] for p in ps) / len(ps), sum(p[1] for p in ps) / len(ps))
+    return c, _pca_dir(ps), max(0.03, min(0.5, float(st.get("tip_length") or 0.1))) * aspect
+
+
+def _same_line(a, b):
+    """두 세트가 같은 줄(방향이 비슷하고 서로의 줄 위)에 놓였는지."""
+    if not a or not b:
+        return False
+    (ci, di, Li), (cj, dj, Lj) = a, b
+    if abs(di[0] * dj[0] + di[1] * dj[1]) < math.cos(math.radians(20)):
+        return False
+    vx, vy = cj[0] - ci[0], cj[1] - ci[1]
+    return abs(di[0] * vy - di[1] * vx) < 0.7 * min(Li, Lj)
+
+
+def _set_lines(sets, aspect):
+    """세트들 -> 같은 줄(일직선)에 놓인 세트 번호 묶음들 (2세트 이상인 줄만). 좌표 단위 = (x, y * aspect)."""
+    info = [_set_line_info(st, aspect) for st in sets]
+    group = list(range(len(sets)))           # 묶음 번호 (같은 줄이면 같은 번호로 합쳐요)
+    for i in range(len(sets)):
+        for j in range(i + 1, len(sets)):
+            if _same_line(info[i], info[j]) and group[i] != group[j]:
+                old = group[j]
+                group = [group[i] if g == old else g for g in group]
+    lines = {}
+    for i, g in enumerate(group):
+        if info[i]:
+            lines.setdefault(g, []).append(i)
+    return [v for v in lines.values() if len(v) >= 2]
+
+
+def _line_tips(sets, idx, aspect):
+    """같은 줄 세트들의 팁 -> 줄 방향 순서로 [(줄 위 위치, 점, 원래 세트, 팁 dict)]."""
+    pts = [_xy(t, aspect) for i in idx for t in sets[i]["tips"] if _has_xy(t)]
+    d = _pca_dir(pts)
+    tips = [(p[0] * d[0] + p[1] * d[1], p, i, t)
+            for i in idx for t in sets[i]["tips"] if _has_xy(t) for p in [_xy(t, aspect)]]
+    return sorted(tips, key=lambda r: r[0])
+
+
+def _median_gap(tips):
+    gaps = [math.dist(a[1], b[1]) for a, b in zip(tips, tips[1:])]
+    return gaps, (sorted(gaps)[len(gaps) // 2] if gaps else 0.0)
+
+
+def _drop_dups(tips, m, logs):
+    """두 세트에 같은 팁(중심이 아주 가까움)이 들어갔으면 하나만 남겨요."""
+    uniq = [tips[0]]
+    for r in tips[1:]:
+        if math.dist(r[1], uniq[-1][1]) < SET_GAP_DUP * m:
+            logs.append(f"세트 {uniq[-1][2] + 1} · {r[2] + 1} 에 같은 팁이 중복 -> 하나만")
+        else:
+            uniq.append(r)
+    return uniq
+
+
+def _gap_clusters(uniq, n_sets):
+    """줄 순서 팁 -> 넓은 간격에서 나눈 무리들. 경계가 뚜렷하지 않거나 세트 수와 다르면 None."""
+    gaps, m = _median_gap(uniq)
+    if m <= 1e-6:
+        return None
+    big = [k for k, g in enumerate(gaps) if g >= SET_GAP_SPLIT * m]
+    small = [g for k, g in enumerate(gaps) if k not in big]
+    if len(big) != n_sets - 1 or (small and max(small) > SET_GAP_CLEAR * m):
+        return None
+    cuts = [0] + [k + 1 for k in big] + [len(uniq)]
+    clusters = [uniq[a:b] for a, b in zip(cuts, cuts[1:])]
+    return clusters if all(4 <= len(c) <= 6 for c in clusters) else None
+
+
+def _regroup_line(sets, idx, aspect):
+    """같은 줄의 세트들(idx) -> {세트 번호: 새 팁 목록} (바꿀 게 없거나 애매하면 None) + 로그 문장들."""
+    tips = _line_tips(sets, idx, aspect)
+    _, m = _median_gap(tips)
+    if len(tips) < 5 or m <= 1e-6:
+        return None, []
+    logs = []
+    clusters = _gap_clusters(_drop_dups(tips, m, logs), len(idx))
+    if not clusters:
+        return None, []        # 경계 수가 세트 수와 다르거나 간격이 애매 -> luna 그대로
+    count = {i: sum(1 for r in tips if r[2] == i) for i in idx}
+    if sum(1 for c in clusters if len(c) == 5) < max(1, sum(1 for v in count.values() if v == 5)):
+        return None, []        # 바로잡아도 '팁 5개 세트'가 늘지 않으면(예: 5+5 -> 4+6) luna 그대로
+    # 줄 위 순서대로 1:1 (luna 세트도 팁 평균 위치 순서로)
+    order = sorted(idx, key=lambda i: sum(r[0] for r in tips if r[2] == i) / max(1, count[i]))
+    new = {i: [r[3] for r in c] for i, c in zip(order, clusters)}
+    logs += [f"세트 {r[2] + 1} 의 팁 하나를 세트 {i + 1} 로 옮김 (이웃 세트와의 간격 기준)"
+             for i, c in zip(order, clusters) for r in c if r[2] != i]
+    changed = any([id(t) for t in new[i]] != [id(t) for t in sets[i]["tips"] if _has_xy(t)] for i in idx)
+    return (new if changed else None), logs
+
+def regroup_sets_by_gaps(sets, aspect=1.0):
+    """luna 세트 결과 -> 팁 간격으로 확인 · 바로잡은 세트 목록 (바꾼 게 없으면 같은 목록). aspect = 사진 세로/가로."""
+    if not SET_GAP_CHECK or not sets or len(sets) < 2:
+        return sets
+    out = [dict(st) for st in sets]
+    for idx in _set_lines(sets, aspect):
+        try:
+            new, logs = _regroup_line(sets, idx, aspect)
+        except (TypeError, ValueError, KeyError):
+            continue
+        if not new:
+            continue
+        for i, tl in new.items():
+            out[i]["tips"] = tl
+            out[i]["regrouped"] = True
+        for s in dict.fromkeys(logs):
+            print("  세트 간격 확인: " + s)
+    return out
+
+
+# 중복 세트 제거: luna 가 같은 줄을 세트 두 개로 답하면(첫 응답 안에서) 가격 배지가 두 개 겹쳐 붙었어요.
+#   new_sets_only 는 '세트 더 찾기'에서 새로 찾은 세트만 걸러서, 첫 응답 안의 중복은 그대로 지나갔어요.
+#   팁 중심이 대부분 같은 자리인 두 세트는 하나만 남겨요 (luna 다시 부르지 않음 - 비용 · 시간 0)
+SET_DUP_CHECK = True
+SET_DUP_SHARE = 0.5        # 작은 세트 팁의 이 비율 이상이 다른 세트 팁과 같은 자리면 중복 세트
+SET_DUP_NEAR = 0.5         # 같은 자리 = 팁 중심 거리가 팁 간격(팁마다 가장 가까운 팁까지 거리의 가운데 값)의 이 배 이내
+
+
+def _tip_spacing(pts):
+    """팁 간격의 대푯값: 팁마다 가장 가까운 다른 팁까지 거리의 가운데 값 (팁 2개 미만이면 0)."""
+    if len(pts) < 2:
+        return 0.0
+    near = sorted(min(math.dist(p, q) for k, q in enumerate(pts) if k != i) for i, p in enumerate(pts))
+    return near[len(near) // 2]
+
+
+def _shared_share(a, b):
+    """팁 점 목록 a 중 b 의 어느 팁과 같은 자리인 비율 (0~1)."""
+    spacing = [s for s in (_tip_spacing(a), _tip_spacing(b)) if s > 1e-6]
+    if not a or not b or not spacing:
+        return 0.0
+    near = SET_DUP_NEAR * min(spacing)
+    return sum(1 for p in a if min(math.dist(p, q) for q in b) <= near) / len(a)
+
+
+def _dup_loser(sets, pts, i, j):
+    """세트 i, j 가 중복이면 버릴 세트 번호 (팁 적은 쪽 -> 온전하지 않은 쪽 -> 뒤에 나온 쪽), 아니면 None."""
+    small, big = (i, j) if len(pts[i]) <= len(pts[j]) else (j, i)
+    if _shared_share(pts[small], pts[big]) < SET_DUP_SHARE:
+        return None
+    rank = lambda k: (len(pts[k]), bool(sets[k].get("complete", True)), -k)
+    return min((i, j), key=rank)
+
+
+def drop_duplicate_sets(sets, aspect=1.0):
+    """luna 세트 결과 -> 같은 팁들을 가진 중복 세트를 뺀 목록 (없으면 같은 목록). aspect = 사진 세로/가로."""
+    if not SET_DUP_CHECK or not sets or len(sets) < 2:
+        return sets
+    pts = [[_xy(t, aspect) for t in st.get("tips", []) if _has_xy(t)] for st in sets]
+    drop = set()
+    for i in range(len(sets)):
+        for j in range(i + 1, len(sets)):
+            loser = None if i in drop or j in drop else _dup_loser(sets, pts, i, j)
+            if loser is not None:
+                drop.add(loser)
+                print(f"  중복 세트 확인: 세트 {i + 1} · {j + 1} 이 같은 팁들이라 세트 {loser + 1} 을 뺐어요")
+    return [st for k, st in enumerate(sets) if k not in drop]
+
+
 def sets_reading_order(sets):
     """세트 인식 결과 -> 사진 읽는 순서 (위 줄부터, 같은 줄은 왼쪽부터). 가격 · 세트 번호를 이 순서로 매겨요."""
     def info(st):
@@ -140,31 +336,103 @@ def _row_order(pts):
     return sorted(range(len(pts)), key=lambda k: pts[k][0] * dx + pts[k][1] * dy)
 
 
+ROW_END_EXT = 0.8          # 세트 사진: 줄 양 끝을 끝 팁 중심에서 팁 간격의 이 배까지만 또렷하게 (settings.yaml sheet.set_end_margin)
+SET_OUTSIDE_FADE = 1.0     # 세트 사진: 줄 바깥(옆 세트 · 판)을 하얗게 덮는 정도 0~1 (예전 0.82 = 옆 세트가 흐리게 남음)
+                           #   (settings.yaml sheet.set_outside_fade)
+
+
+def configure_sheet(sh):
+    """settings.yaml 의 sheet 설정 -> 세트 자르기 · 세트 간격 확인 값 (서버 켤 때 한 번). 범위 밖이면 가까운 값으로."""
+    global ROW_END_EXT, SET_OUTSIDE_FADE, SET_GAP_CHECK, SET_GAP_SPLIT, SET_GAP_CLEAR
+    sh = sh or {}
+
+    def num(key, cur, lo, hi):
+        try:
+            return max(lo, min(hi, float(sh.get(key, cur))))
+        except (TypeError, ValueError):
+            print(f"  ! settings.yaml sheet.{key} 가 숫자가 아니라서 {cur} 를 써요")
+            return cur
+    ROW_END_EXT = num("set_end_margin", ROW_END_EXT, 0.55, 3.0)
+    SET_OUTSIDE_FADE = num("set_outside_fade", SET_OUTSIDE_FADE, 0.0, 1.0)
+    SET_GAP_CHECK = bool(sh.get("gap_check", SET_GAP_CHECK))
+    SET_GAP_SPLIT = num("gap_split", SET_GAP_SPLIT, 1.2, 4.0)
+    SET_GAP_CLEAR = num("gap_clear", SET_GAP_CLEAR, 1.0, SET_GAP_SPLIT - 0.1)
+
+
 def _row_mask(size, pts, L):
     """세트 줄(팁 중심을 이은 굵은 선) 마스크 - 줄만 또렷하게 남길 자리."""
     from PIL import Image, ImageDraw, ImageFilter
     (x0, y0), (x1, y1) = pts[0], pts[-1]
     n = math.hypot(x1 - x0, y1 - y0) or 1.0
     ux, uy = (x1 - x0) / n, (y1 - y0) / n
-    ext = 0.3 * L
+    steps = sorted(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+    # 줄 양 끝: 예전엔 끝 팁 중심에서 팁 길이만큼(0.3L + 원 0.72L) 또렷해서 옆 세트 팁이 선명하게 끼었어요.
+    #   팁이 3개 이상이면 줄 방향으로는 팁 간격의 ROW_END_EXT 배까지만 (끝 팁 반폭 ≈ 간격의 0.5배 + 여유)
+    end_tight = len(pts) >= 3 and steps[len(steps) // 2] > 0
+    ext = ROW_END_EXT * steps[len(steps) // 2] if end_tight else 0.3 * L
     line = [(x0 - ux * ext, y0 - uy * ext)] + pts + [(x1 + ux * ext, y1 + uy * ext)]
     m = Image.new("L", size, 0)
     d = ImageDraw.Draw(m)
     r = int(0.72 * L)          # 팁 끝의 투명 부분까지 또렷하게 (0.62 -> 0.72)
     d.line(line, fill=255, width=2 * r, joint="curve")
-    for x, y in (line[0], line[-1]):
-        d.ellipse((x - r, y - r, x + r, y + r), fill=255)
+    if not end_tight:
+        for x, y in (line[0], line[-1]):
+            d.ellipse((x - r, y - r, x + r, y + r), fill=255)
     return m.filter(ImageFilter.GaussianBlur(max(2, L * 0.06)))
 
 
-def set_crop(img, st):
-    """세트 1개(팁 중심점들) -> 그 줄만 또렷하고 둘레는 부드럽게 하얗게 한 잘라낸 사진 (세트 인식 결과). 줄을 못 만들면 None."""
+# 옆 세트 끊기: 세트 사진은 팁 가운데 줄에서 위아래로 팁 길이의 0.72배까지 또렷하게 남겨요. 줄 간격이 좁은 사진은
+#   그 안에 위 · 아래 줄 팁 끝이 들어와서, luna 세트 확인이 1세트는 위 줄 팁 끝을, 2세트는 아래 줄 팁까지를 이 줄로 봤어요
+#   (실험 20261207_162221: luna 위 55 · 아래 243 -> 실제 98 · 252 / luna 182 · 304 -> 실제 101 · 269).
+#   다른 세트 줄(팁 가운데를 이은 선)에 더 가까운 자리는 하얗게 = 두 줄의 가운데 선에서 끊어요 (팁 끝 좌표는 안 써요)
+SET_NEIGHBOR_CUT = True
+
+
+def _poly_dist(xx, yy, pts):
+    """픽셀마다 점들을 이은 꺾은선까지 거리"""
+    import numpy as np
+    d = np.full(xx.shape, np.inf, np.float32)
+    for (ax, ay), (bx, by) in (list(zip(pts, pts[1:])) or [(pts[0], pts[0])]):
+        vx, vy = bx - ax, by - ay
+        t = np.clip(((xx - ax) * vx + (yy - ay) * vy) / ((vx * vx + vy * vy) or 1.0), 0, 1)
+        d = np.minimum(d, np.hypot(xx - ax - t * vx, yy - ay - t * vy))
+    return d
+
+
+def _neighbor_keep(box, own, others):
+    """잘라낼 상자 안에서 이 세트 줄이 더 가까운 자리 = 255, 다른 세트 줄이 더 가까운 자리 = 0 (L 사진) 또는 None"""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    x0, y0, x1, y1 = box
+    st = max(1, min(x1 - x0, y1 - y0) // 160)          # 성긴 격자에서 재고 늘려요 (경계는 곧은 선이라 충분해요)
+    yy, xx = np.mgrid[y0:y1:st, x0:x1:st].astype(np.float32)
+    d_own = _poly_dist(xx, yy, own)
+    near = np.zeros(xx.shape, bool)
+    for o in others:
+        if len(o) >= 2:
+            near |= _poly_dist(xx, yy, o) < d_own
+    if not near.any():
+        return None
+    keep = Image.fromarray(np.where(near, 0, 255).astype(np.uint8)).resize((x1 - x0, y1 - y0), Image.BILINEAR)
+    return keep.filter(ImageFilter.GaussianBlur(1.5))
+
+
+def neighbor_rows(sets, st):
+    """세트 st 를 뺀 나머지 세트들의 팁 가운데 점 목록 (사진 비율) -> set_crop 에 넘겨요"""
+    return [[(float(t["x"]), float(t["y"])) for t in o.get("tips", []) if "x" in t and "y" in t]
+            for o in sets if o is not st]
+
+
+def set_crop(img, st, others=None):
+    """세트 1개(팁 중심점들) -> 그 줄만 또렷하고 둘레는 부드럽게 하얗게 한 잘라낸 사진 (세트 인식 결과). 줄을 못 만들면 None.
+    others = 같은 사진의 다른 세트 팁 가운데 점들 [[(x, y) 비율], ...] -> 그 줄 쪽 자리는 하얗게 (neighbor_rows)"""
     from PIL import Image
     W, H = img.size
     pts, ends, bases, wids, refs = _set_points(st, W, H)
     if len(pts) < 2:
         return None
     H0 = H                                 # tip_length 는 원래 사진 높이 기준
+    oth = [[(x * W, y * H) for x, y in o] for o in (others or []) if len(o) >= 2] if SET_NEIGHBOR_CUT else []
     turn = set_axis_turn(ends, bases) if SET_UPRIGHT and SET_CROP_ROTATE else None
     if turn is not None and abs(turn) >= SET_ROTATE_MIN_DEG:
         # 세트를 통째로 돌려 팁 축을 세로(Y축 일직선)로 -> 그 다음에 세트를 잘라요
@@ -173,14 +441,13 @@ def set_crop(img, st):
         pts = [mp(p) for p in pts]
         ends = [mp(e) if e else None for e in ends]
         bases = [mp(b) if b else None for b in bases]
+        oth = [[mp(p) for p in o] for o in oth]
     order = _row_order(pts)
     pts, ends, bases = [pts[k] for k in order], [ends[k] for k in order], [bases[k] for k in order]
     wids, refs = [wids[k] for k in order], [refs[k] for k in order]
     L = max(0.03, min(0.5, float(st.get("tip_length") or 0.1))) * H0
     # luna 가 찾은 세트 줄만 또렷하게, 둘레는 부드럽게 하얗게 (다른 세트 · 판이 섞여 보이지 않게)
     m = _row_mask((W, H), pts, L)
-    faded = Image.blend(img, Image.new("RGB", (W, H), (245, 245, 245)), 0.82)
-    out = Image.composite(img, faded, m)
     bx = m.point(lambda v: 255 if v > 20 else 0).getbbox()
     if not bx:
         return None
@@ -188,7 +455,7 @@ def set_crop(img, st):
     bx = (max(0, bx[0] - pad), max(0, bx[1] - pad), min(W, bx[2] + pad), min(H, bx[3] + pad))
     if min(bx[2] - bx[0], bx[3] - bx[1]) < 48:
         return None
-    out = out.crop(bx)
+    out = _faded_crop(img, m, bx, pts, oth)
     # 세트는 돌리지 않아요: 팁 순서 = 사진에 보이는 왼쪽 -> 오른쪽 그대로. 방향은 tip_crops 에서 팁마다 세워요
     out.info["tip_pts"] = [(x - bx[0], y - bx[1]) for x, y in pts]      # 팁을 하나씩 잘라 손가락별 참고 사진으로 써요
     out.info["tip_ends"] = [(e[0] - bx[0], e[1] - bx[1]) if e else None for e in ends]    # 팁마다 손톱 끝 - luna
@@ -200,13 +467,27 @@ def set_crop(img, st):
     return out
 
 
-def hi_set(hi_src, st, cr):
+def _faded_crop(img, m, bx, pts, oth):
+    """상자 bx 로 잘라 줄(m)만 또렷하게, 나머지 · 다른 세트 줄 쪽은 하얗게"""
+    from PIL import Image, ImageChops
+    mc = m.crop(bx)
+    r = max(bx[2] - bx[0], bx[3] - bx[1]) / 2          # 이보다 먼 세트는 이 상자 안 어디서도 더 가깝지 않아요
+    oth = [o for o in oth if any(bx[0] - r <= x <= bx[2] + r and bx[1] - r <= y <= bx[3] + r for x, y in o)]
+    keep = _neighbor_keep(bx, pts, oth) if oth else None
+    if keep is not None:
+        mc = ImageChops.multiply(mc, keep)
+    part = img.crop(bx)
+    faded = Image.blend(part, Image.new("RGB", part.size, (245, 245, 245)), SET_OUTSIDE_FADE)
+    return Image.composite(part, faded, mc)
+
+
+def hi_set(hi_src, st, cr, others=None):
     """고해상도 원본(회전 보정한 사진) + 세트 인식 결과 + 보통 크기 세트 사진 -> {"hi": 고해상도 세트 사진, "hi_scale": 배율}.
     같은 세트를 같은 비율로 잘라서 좌표는 배율만 곱하면 돼요. 원본이 더 크지 않거나 실패하면 {}."""
     if hi_src is None:
         return {}
     try:
-        c = set_crop(hi_src, st)
+        c = set_crop(hi_src, st, others)
     except Exception:
         return {}
     if c is None or c.width <= cr.width * 1.05:

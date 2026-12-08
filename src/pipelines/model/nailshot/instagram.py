@@ -7,6 +7,8 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
+from nailshot.tracing import call_name
+
 KST = timezone(timedelta(hours=9))
 POST_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["caption", "hashtags"],
                "properties": {"caption": {"type": "string"},
@@ -106,7 +108,8 @@ def write_post(model, images, profile, fake=False):
           "max_output_tokens": 3000, "input": [{"role": "user", "content": content}],
           "text": {"format": {"type": "json_schema", "name": "instagram_post", "schema": POST_SCHEMA, "strict": True}}}
     started = time.time()
-    response = model._responses(kw, da["model"], da.get("reasoning_effort") or "low")
+    with call_name("인스타 게시물 작성"):     # Langfuse: 모델 · 토큰 · 비용 · 시간만 (매장 정보 · 글은 안 보내요)
+        response = model._responses(kw, da["model"], da.get("reasoning_effort") or "low")
     result = json.loads(response.output_text)
     _record_cost(model, response, da["model"], started)
     return {"caption": clean_caption(result.get("caption")),

@@ -1,11 +1,15 @@
 """결과 수정 2가지
   - 다른 장면 추천 (POST /api/recommend_scene): 같은 분위기 폴더의 아직 안 쓴 장면 사진에 같은 팁 세트를 다시 입혀요
   - 프롬프트 수정 (POST /api/edit): 지금 결과 사진을 사용자가 적은 대로만 고쳐요
+    여러 장을 한 번에 고칠 때는 edit_images 가 사진마다 따로, 동시에 고쳐요
 """
 import base64
 import io
 import json
+import threading
+import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image, ImageOps
 
@@ -116,3 +120,53 @@ def edit_image(model, current, prompt, fake=False):
     except Exception as e:
         print(f"  ! 수정 비용 기록 실패 (그림은 정상): {type(e).__name__}: {e}")
     return out
+
+
+# ---------------------------------------------------------------------------------------------- 여러 장 프롬프트 수정
+def edit_images(items, edit_one, workers, deadline, on_done, cancel):
+    """여러 장을 사진마다 따로, 동시에 고쳐요 -> {사진 ID: 고친 사진 또는 UserError} (items 순서 그대로)
+
+    items: [(사진 ID, 사진, 프롬프트)] - 사용자가 고른 사진만. 호출 한 번에는 그 사진 1장만 들어가서 다른 사진은 바뀌지 않아요
+    edit_one(사진, 프롬프트) -> 고친 사진. 네일팁은 edit_image, 가격표는 서빙의 '판단 -> 수정' 함수를 그대로 넘겨요
+    workers: 동시에 고칠 사진 수. 실제로 OpenAI 에 동시에 나가는 수는 model.slots(서빙의 수정 자리)가 한 번 더 막아서
+             생성 자리를 빼앗지 않아요
+    deadline: time.monotonic() 기준 마감. 지나면 새 사진은 시작하지 않아요 (비용만 쓰고 버려지는 호출을 막으려고)
+    on_done(사진 ID, 결과): 한 장 끝날 때마다 바로 불러요. 나중에 시간 초과가 나도 끝난 사진은 살릴 수 있게
+    cancel: threading.Event. 사용자가 중지를 누르면 서빙이 켜요. 켜진 뒤에는 새 사진을 시작하지 않아요.
+            이미 OpenAI 로 보낸 사진은 끊을 수 없어서 끝까지 기다리고, 그 결과는 그대로 돌려줘요 (비용을 이미 냈으니까)
+    """
+    rate_limited = threading.Event()        # 429 를 받으면 남은 사진은 시작하지 않아요 (웹의 기존 동작과 같게)
+
+    def run(item):
+        key, image, prompt = item
+        result = _skip_reason(deadline, rate_limited, cancel) or _edit_or_error(edit_one, image, prompt, rate_limited)
+        on_done(key, result)
+        return key, result
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        return dict(ex.map(run, items))
+
+
+def _skip_reason(deadline, rate_limited, cancel):
+    """이 사진을 시작하지 않을 이유 (UserError). 시작해도 되면 None"""
+    if cancel.is_set():
+        # 사용자가 멈춘 것이라 HTTP 표준 코드가 없어요. 499 = 요청한 쪽이 그만둔 경우에 흔히 쓰는 값
+        return UserError(499, "수정을 중지해서 이 사진은 수정하지 않았어요.", "CANCELLED")
+    if rate_limited.is_set():
+        return UserError(429, "OpenAI 사용량 한도에 걸려 이 사진은 수정하지 않았어요. 잠시 후 다시 시도해 주세요.")
+    if time.monotonic() >= deadline:
+        return UserError(504, "수정 시간이 다 돼서 이 사진은 시작하지 않았어요. 다시 시도해 주세요.")
+    return None
+
+
+def _edit_or_error(edit_one, image, prompt, rate_limited):
+    """한 장 고치기. 실패해도 예외를 올리지 않고 UserError 로 돌려줘서 다른 사진은 계속 돼요"""
+    try:
+        return edit_one(image, prompt)
+    except UserError as e:
+        if e.code == "RATE_LIMITED":
+            rate_limited.set()
+        return e
+    except Exception as e:
+        print(f"  ! 사진 수정 실패: {type(e).__name__}: {e}")
+        return UserError(500, "이 사진을 수정하지 못했어요. 다시 시도해 주세요.")

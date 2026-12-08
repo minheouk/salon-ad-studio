@@ -58,6 +58,68 @@ def scene_dirs(geos, fingers, W, H):
     return out
 
 
+HIDE_GREY = (196, 196, 196)     # 장면에 없는 손가락을 지운 자리 색 (동그란 사진 · 원본 세트 사진)
+HIDE_TIP_GROW = 0.8             # 동그란 사진의 팁은 레퍼런스 손톱보다 길어요 -> 손톱 끝 쪽으로 이만큼(손톱 길이 배) 더 덮어요
+
+
+def hide_fingers(img, geo, fingers):
+    """동그란 사진에서 장면(레퍼런스 JSON)에 안 보이는 손가락의 손톱을 회색으로 덮은 복사본.
+    자리 = 동그란 사진 JSON(reference/hand_fingers.json)의 tip · base · w. 장면 모델이 그 디자인을
+    다른 손가락에 옮겨 그리지 않게 해요 (예: 엄지가 없는 장면인데 엄지 캐릭터가 검지에 들어감). 덮을 게 없으면 그대로."""
+    from PIL import Image, ImageDraw, ImageFilter
+    W, H = img.size
+    m = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(m)
+    hit = False
+    for k in fingers:
+        g = (geo or {}).get(k)
+        if not g:
+            continue
+        bx, by = g["base"][0] * W, g["base"][1] * H
+        tx, ty = g["tip"][0] * W, g["tip"][1] * H
+        ln = math.hypot(tx - bx, ty - by)
+        if ln < 2:
+            continue
+        ux, uy = (tx - bx) / ln, (ty - by) / ln
+        wd = max(float(g.get("w") or 0) * W, 0.55 * ln) * 1.35
+        a0, a1 = -0.2 * ln, (1 + HIDE_TIP_GROW) * ln          # 뿌리 조금 뒤 ~ 늘어난 팁 끝
+        steps = 24
+        half = (a1 - a0) / 2
+        cx, cy = bx + ux * (a0 + half), by + uy * (a0 + half)
+        pts = []
+        for i in range(steps * 2):
+            t = math.pi * i / steps
+            a, b = half * math.cos(t), wd / 2 * math.sin(t)
+            pts.append((cx + ux * a - uy * b, cy + uy * a + ux * b))
+        d.polygon(pts, fill=255)
+        hit = True
+    if not hit:
+        return img
+    m = m.filter(ImageFilter.GaussianBlur(max(1.5, W / 400.0)))
+    return Image.composite(Image.new("RGB", (W, H), HIDE_GREY), img.convert("RGB"), m)
+
+
+HIDDEN_REFS_EN = (
+    " GREYED-OUT BLANKS: the {fingers} {verb} not in image 1, so {parts} {verb2} covered with a flat grey blank on "
+    "purpose. A grey blank is not a design - never paint a grey nail and never guess or bring back what was under "
+    "it.{count}")
+
+
+def hidden_refs_text(hidden, worn_ref, orig_ref):
+    """장면 프롬프트: 동그란 사진 · 원본 세트 사진에서 회색으로 지운 손가락 설명. 지운 게 없으면 ''."""
+    if not hidden or not (worn_ref or orig_ref):
+        return ""
+    names = [FINGERS[k - 1] for k in hidden]
+    many = len(names) > 1
+    pron = "their" if many else "its"
+    parts = ([f"{pron} {'nails' if many else 'nail'} in the worn example ({worn_ref})"] if worn_ref else []) +             ([f"{pron} {'tips' if many else 'tip'} in {orig_ref}"] if orig_ref else [])
+    count = (f" The tips in {orig_ref} are still counted from the left WITH the grey blank (tip 1 = thumb ... "
+             "tip 5 = little finger)." if orig_ref else "")
+    return HIDDEN_REFS_EN.format(fingers=(", ".join(names[:-1]) + " and " + names[-1]) if many else names[0],
+                                 verb="are" if many else "is", parts=" and ".join(parts),
+                                 verb2="are" if many or len(parts) > 1 else "is", count=count)
+
+
 def guide_finger_crops(worn, guide_geo, fingers):
     """동그란 사진(참조용 손에 팁 씌운 사진)에서 손가락마다 손톱 부분만 정사각형으로 잘라요.
     자리 = reference/ JSON 으로 읽은 guide['geo'] (사진 비율). -> [(손가락 번호, 사진)] (JSON 에 없는 손가락은 빼요)."""
@@ -110,12 +172,17 @@ def finger_map_text(scene_geos, guide_geo, fingers, g=None, crops=None, guide_n=
             bits.append(f"in image {g} its nail is at the {_where_word(*c)}"
                         + ("" if guide_n else f" ({_pct_text(c)})"))
         if crops and k in crops:
-            bits.append(f"image {crops[k]} is a close-up of exactly this finger's worn nail (use only the nail in its "
-                        f"CENTER; parts of neighbouring nails at its edges belong to other fingers)")
+            mark = "" if g else f", marked '{GUIDE_LABEL.get(k, k)}' in its corner"
+            bits.append(f"image {crops[k]} is a close-up of exactly this finger's worn nail{mark} (use only the nail "
+                        f"in its CENTER; parts of neighbouring nails at its edges belong to other fingers)")
         if bits:
             parts.append(f"{FINGERS[k - 1].upper()}: " + ", ".join(bits))
     if not parts:
         return ""
+    if crops and not g:                # 동그란 사진 전체 없이 손가락별 조각만: 글자로 짝
+        return (" FINGER MAP (measured from hand-annotated data for each photo, not guessed): " + "; ".join(parts)
+                + ". Each close-up goes ONLY onto the nail with the SAME letter in the nail guide - never pair them by "
+                "image order or by where a nail sits in a picture. " + SAME_DESIGN_RULE_EN)
     return (" FINGER MAP (measured, not guessed - the finger names come from hand-annotated data for each photo): "
             + "; ".join(parts) + ". Use this map to pair the nails: the nail at a finger's position in image "
             + (f"{g} " if g else "the reference ") + "goes ONLY onto the nail at the SAME finger's position in image 1. "
@@ -141,6 +208,54 @@ TIP_DETAIL_EN = (
     "or missing details (a missing pearl line, simplified lace, different spots, a flattened charm), ignore that and "
     "follow that finger's own tip image."
 )
+
+
+SCENE_DESIGN_FROM_GUIDE = True   # 레퍼런스 장면 = 동그란 사진만: 동그란 사진 JSON 과 장면 JSON 으로 엄지 ~ 새끼를 짝 맞춰
+                                 #   손가락마다 조각을 장면 손톱 방향대로 돌려 보내요. 원본 사진(팁 · 세트)은 아예 안 보내고,
+                                 #   원본 팁에서 읽은 디자인 글(모양 이름 · 무늬 구간 · 캐릭터 방향 · 장식 설명)도 안 넣어요.
+                                 #   원본 참고는 동그란 사진을 만들 때만 (guide_original_ratio · guide_ornament_original_ratio).
+                                 #   False = 예전처럼 원본 팁 사진이 디자인 기준 (settings.yaml banner.scene_design_from_guide)
+
+GUIDE_ONLY_EN = (
+    " DESIGN SOURCE - THE LABELED CLOSE-UPS ONLY: every nail design in the result comes from the per-finger close-ups "
+    "(FINGER MAP above), finger by finger: copy each finger's nail exactly as it looks in ITS OWN close-up - base color, "
+    "finish, translucency, line art, patterns, and every bead, rhinestone, pearl, charm or 3D character with its "
+    "shape, count, size and position along the nail. Do not invent, simplify or move any detail, and never take a "
+    "design from a different finger.")
+
+GUIDE_SHAPE_EN = (
+    " NAIL SHAPE: give every nail the same free-edge shape as its nail in the worn example close-up (round, oval, "
+    "square or pointed exactly as drawn there) - do not round off, square off, point or file any nail differently.")
+
+
+CLOSEUPS_REF_EN = (
+    "The new nail designs come from close-ups of this SAME tip set already worn on another {side} hand: each close-up "
+    "shows exactly ONE finger's worn nail in its center, marked with that finger's letter in its corner (I index, M "
+    "middle, R ring, L little - the same letters as the nail guide), and is already turned to the direction of that "
+    "nail in image 1. The close-up marked R goes ONLY onto the nail labeled R in the nail guide, M only onto M, and so "
+    "on - pair them by letter, never by order or position. Copy only the nail, never the hand, skin, letter or "
+    "background of a close-up. ")
+
+
+def closeup_fingers_text(fingers, crops):
+    """장면에 보이는 손가락 + 손가락마다 자기 확대 사진 번호 (동그란 사진 전체는 안 보낼 때)."""
+    names = ", ".join(FINGERS[k - 1] for k in fingers)
+    gone = [FINGERS[k - 1] for k in range(1, 6) if k not in fingers]
+    own = "; ".join(f"{FINGERS[k - 1]} = image {crops[k]} (marked {GUIDE_LABEL[k]})" for k in fingers if k in crops)
+    return names, ((f" (not in this photo: {', '.join(gone)} - no design for it)" if gone else "")
+                   + f". Each finger wears ONLY its own close-up: {own}")
+
+
+def mark_closeup(img, k):
+    """손가락별 확대 사진 귀퉁이에 가이드 그림과 같은 글자(I · M · R · L)를 붙여요."""
+    from PIL import ImageDraw
+    out = img.convert("RGB").copy()
+    d = ImageDraw.Draw(out)
+    font = _guide_font(max(18, out.width // 9))
+    lw = max(2, out.width // 128)
+    d.text((out.width // 24, out.height // 32), GUIDE_LABEL.get(k, str(k)), font=font, fill=GUIDE_COLOR,
+           stroke_width=lw, stroke_fill=(255, 255, 255))
+    return out
 
 
 def scene_tip_detail_text(idx, worn_refs="", turned=False):

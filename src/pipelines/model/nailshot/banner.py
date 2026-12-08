@@ -17,15 +17,24 @@ import api_schema as S
 from PIL import Image, ImageOps
 
 from nailshot.config import FINGER_LABELS_KO, TIP_DIR_KO, UserError
+from nailshot.coord_log import LUNA_KEY, ROW_KEY, luna_coords, row_coords
 from nailshot.images import clean_set_photo
 from nailshot.price_sheet import assign_set_prices, price_sheet
-from nailshot.prompt_text import character_dir_hints, tip_zone_hints
-from nailshot.report import RunReport, run_bind, run_unbind
+from nailshot.progress import Progress
+from nailshot.prompt_text import (
+    character_dir_hints,
+    raised_fingers,
+    reconcile_set_checks,
+    tip_3d_zones,
+    tip_zone_hints,
+)
+from nailshot.report import RunReport, run_bind, run_note, run_unbind
 from nailshot.scenes import list_scenes, scene_path
 from nailshot.sheet import (
     SET_UPRIGHT,
     hi_set,
     inspect_set_safe,
+    neighbor_rows,
     orient_set,
     rotate_keep,
     set_crop,
@@ -49,6 +58,7 @@ def data_url(img, quality=90, half=False):
 
 
 SET_PREVIEW_QUALITY = 92
+PROGRESS_TICK_SECONDS = 2      # 생성 중 진행률을 다시 계산하는 간격
 
 
 def open_upload(raw, size):
@@ -75,7 +85,7 @@ def set_hints(crop, cr, st, hi_src, user_dir):
              "refs": list(crop.info.get("tip_refs", []))}
     if user_dir:
         hints["user_up"] = True
-    hints.update(hi_set(hi_src, st, cr))
+    hints.update(hi_set(hi_src, st, cr, crop.info.get("neighbor_rows")))
     return hints
 
 
@@ -114,12 +124,16 @@ class BannerJob:
         if not self.hands_all:
             raise UserError(400, "nailhand 폴더에 장면 사진이 없어요", "HAND_NOT_FOUND")
         self.hand_by_id = {h["id"]: h for h in self.hands_all}
+        self.progress = Progress(self.put_progress, model.a.settings["request"]["concurrency"])
 
     # ------------------------------------------------------------------ 공통
     def put(self, kind, obj):
         if self.cancel_event.is_set():
             return
         self.q.put((kind, obj.model_dump()))
+
+    def put_progress(self, percent, stage, text, done, total):
+        self.put("progress", S.BannerProgressEvent(percent=percent, stage=stage, text=text, done=done, total=total))
 
     def check_cancelled(self):
         if self.cancel_event.is_set():
@@ -163,6 +177,7 @@ class BannerJob:
             print(f"배너 {i + 1}번 오류:", repr(e))
             self.fail(i, 500, "INTERNAL_ERROR", f"만드는 중 오류가 났어요: {type(e).__name__}")
         finally:
+            self.progress.item_done(i)
             run_unbind()
 
     def fail(self, i, status, code, msg):
@@ -172,6 +187,7 @@ class BannerJob:
 
     def stage(self, i, step, text):
         self.put("item_stage", S.BannerStageEvent(item=i, step=step, text=text))
+        self.progress.item_step(i, step)
 
     def safe_tips(self, d, tipset):
         if not isinstance(tipset, dict):
@@ -191,10 +207,17 @@ class BannerJob:
         if an is not None and tip_imgs and isinstance(tipset, dict):
             cd = character_dir_hints(tip_imgs, tipset)
             zs = tip_zone_hints(tip_imgs, tipset)        # 손가락별 무늬 구간 (luna 세트 확인에서 잰 값 - 추가 호출 없음)
-            an = dict(an, tip_char_dirs=cd, tip_zones=zs)
+            z3 = tip_3d_zones(tip_imgs, tipset)      # 손가락별 입체(캐릭터 · 3D 장식) 구간 - 엄지 ~ 새끼 어디든
+            an = dict(an, tip_char_dirs=cd, tip_zones=zs, tip_3d_zones=z3)
+            an, notes = reconcile_set_checks(an, tip_imgs, tipset)      # 투명 바탕 · 팁 모양: 두 luna 판단이 다르면 잰 값 쪽으로
+            for k_, v_ in notes.items():
+                print(f"  [{k_}] {v_}")
+            run_note(**notes)
             for k, h_ in enumerate(cd):
                 if h_:
                     print(f"  [캐릭터 방향] {FINGER_LABELS_KO[k]}: {h_}")
+            hit = raised_fingers(an, range(1, len(tip_imgs) + 1))
+            print(f"  [입체 장식] {', '.join(FINGER_LABELS_KO[k - 1] for k in hit) or '없음'}")
             for k, z_ in enumerate(zs):
                 if z_:
                     print(f"  [무늬 구간] {FINGER_LABELS_KO[k]}: {z_}")
@@ -204,12 +227,31 @@ class BannerJob:
         hid = (an or {}).get("suggested_hand")
         auto = hid in self.hand_by_id
         hand = self.hand_by_id[hid] if auto else self.hands_all[i % len(self.hands_all)]
+        hand = self.thumb_scene(hand, an)
         self.report.item(i, **{"고른 레퍼런스": hand["id"], "레퍼런스 고른 방법": "luna 자동" if auto else "순서대로(인식 실패)"})
         self.put("item_design", S.BannerDesignEvent(
             item=i, design=self.design_out(an), hand_auto=auto,
             hand=S.Hand(id=hand["id"], label=hand["label"], url=hand["url"]),
             hand_reason_ko=(an or {}).get("hand_reason_ko", "") if auto else ""))
         return hand
+
+    def _thumb_shown(self, scene_id):
+        shown = getattr(self.model, "_thumb_shown", None)
+        return bool(shown(scene_id)) if shown else True          # 모르면(가짜 모델 등) 바꾸지 않아요
+
+    def thumb_scene(self, hand, an):
+        """엄지 팁에 입체 장식(비즈 · 큐빅 · 진주 · 참 · 캐릭터)이 있는데 고른 장면에 엄지가 안 보이면, 같은 분위기 폴더에서
+        엄지가 보이는 장면으로 바꿔요 (엄지가 안 보이면 그 장식이 결과 사진에서 빠져요). 같은 분위기에 없으면 그대로
+        (분위기를 바꾸는 판단은 luna 가 장면을 고를 때 [thumb visible] 표시를 보고 해요)."""
+        if not raised_fingers(an, [1]) or self._thumb_shown(hand["id"]):
+            return hand
+        same = [h for h in self.hands_all if h.get("category") == hand.get("category") and h["id"] != hand["id"]
+                and self._thumb_shown(h["id"])]
+        if not same:
+            print(f"  (엄지 입체 장식: '{hand.get('category')}' 분위기에 엄지가 보이는 레퍼런스가 없어서 그대로 써요)")
+            return hand
+        print(f"  (엄지 입체 장식: 엄지가 안 보이는 {hand['id']} 대신 같은 분위기의 {same[0]['id']} 를 써요)")
+        return same[0]
 
     def judge_fingers(self, i, img, tips, info):
         """자동 평가 ③: 결과 사진의 손가락마다 몇 번 팁 디자인인지 -> 전체 정확도.
@@ -243,7 +285,8 @@ class BannerJob:
             on_partial=lambda im, k: self.put("item_partial", S.BannerPartialEvent(
                 item=i, phase="banner", index=k, image=data_url(im, 70, half=True))),
             nail_length=r["length"], nail_shape=r["shape"],
-            tip_images=tip_imgs, set_image=clean_set_photo(d, tipset) if isinstance(tipset, dict) else None)
+            tip_images=tip_imgs, set_image=clean_set_photo(d, tipset) if isinstance(tipset, dict) else None,
+            set_hide=(lambda hide: clean_set_photo(d, tipset, hide)) if isinstance(tipset, dict) else None)
         self.check_cancelled()
         data, mime = self.encode_result(img)
         item_usd = info.get("usd")
@@ -328,8 +371,10 @@ class BannerJob:
         out = []
         for st in sets_reading_order(sets_up):
             self.check_cancelled()
-            crop = set_crop(full_up, st) if st.get("complete", True) or not skip_incomplete else None
+            others = neighbor_rows(sets_up, st)          # 다른 세트 줄 쪽은 하얗게 (위 · 아래 줄 팁이 끼지 않게)
+            crop = set_crop(full_up, st, others) if st.get("complete", True) or not skip_incomplete else None
             if crop is not None:
+                crop.info["neighbor_rows"] = others      # 고해상도 세트 사진도 똑같이 잘라요
                 out.append((st, crop))
         return out
 
@@ -347,7 +392,7 @@ class BannerJob:
             return [prices[0]] * n_sets
         return [prices.pop(0) if prices else None for _ in range(n_sets)]
 
-    def set_items(self, n, pairs, set_prices, hi_src):
+    def set_items(self, n, pairs, set_prices, hi_src, turn=0.0):
         """[(세트, 잘라낸 사진)] + 세트마다 가격 -> 만들 사진 목록, 설명, 가격 붙은 세트"""
         out, info, priced = [], [], []
         for (st, crop), price in zip(pairs, set_prices):
@@ -355,7 +400,9 @@ class BannerJob:
                 priced.append((st, price))           # 가격 라벨은 회전 보정한 사진 위에
             cr = crop.copy()
             cr.thumbnail((self.model.a.ref_size, self.model.a.ref_size))
-            out.append((png_of(cr), cr, set_hints(crop, cr, st, hi_src, self.req["user_dir"])))
+            hints = set_hints(crop, cr, st, hi_src, self.req["user_dir"])
+            hints["luna_coords"] = luna_coords(st, turn)       # 실험 기록용 (팁 자르기에는 안 써요)
+            out.append((png_of(cr), cr, hints))
             info.append((n, f"{n + 1}번 사진 · {len(out)}세트" + (f" · 가격 {price}" if price else "")
                          + (f" · {st['summary_ko']}" if st.get("summary_ko") else "")))
         return out, info, priced
@@ -371,7 +418,7 @@ class BannerJob:
         pairs = self.usable_sets(full_up, sets_up)
         layout = [st for st, _ in pairs]        # 위치 규칙(왼쪽 · 오른쪽 · 행 · 열 · 세트 번호)으로 세트마다 가격
         _, set_prices = assign_set_prices(layout, self.base_prices(len(pairs), prices), self.req.get("price_rules"))
-        out, info, priced = self.set_items(n, pairs, set_prices, hi_src)
+        out, info, priced = self.set_items(n, pairs, set_prices, hi_src, turn)
         if priced:
             self.add_price_sheet(n, raw, turn, priced, len(out), layout_sets=layout)
         if not out:       # 세트 사진이 아니면 사진 전체를 1개로
@@ -429,7 +476,9 @@ class BannerJob:
             return w
         if data and data.get("tips"):        # luna 팁 행 위아래를 사진에서 재서 확인 (틀리면 행 전체가 밀려요)
             try:
+                before = h2
                 h2, note = check_row(cr2, h2)
+                self.report.item(k, **{ROW_KEY: row_coords(cr2, before, h2)})
             except Exception as e:
                 note = f"확인 실패 - luna 그대로 ({type(e).__name__})"
             if note:
@@ -447,6 +496,7 @@ class BannerJob:
     def orient_sets(self, out, info):
         """세트마다 luna 가 세트 전체를 보고 손톱 끝 위/아래 · 모양 · 크기 확인 -> 아래면 상하 뒤집기 (out 을 바로 고쳐요)"""
         self.put("sets_stage", S.BannerStageEvent(item=0, step="analyzing", text="세트마다 손톱 끝 방향 · 모양 확인 중..."))
+        self.progress.phase("splitting", 6, "세트마다 손톱 끝 방향 · 모양 확인 중")
         insp = getattr(self.model, "inspect_set", None)
         with ThreadPoolExecutor(max_workers=4) as ex:      # ① 세트마다 luna 확인 (아직 뒤집지 않아요)
             datas = list(ex.map(lambda w: inspect_set_safe(w[1], insp) if isinstance(w[2], dict) else None, out))
@@ -485,12 +535,19 @@ class BannerJob:
         if not sets:
             return
         self.put("sets_stage", S.BannerStageEvent(item=0, step="analyzing", text="팁 나누고 확인하는 중..."))
+        self.progress.phase("tips", 10, "팁 나누고 확인하는 중")
         with ThreadPoolExecutor(max_workers=4) as ex:
             list(ex.map(lambda iw: self._prepare_one(*iw), sets))
+
+    def record_luna_coords(self, i, hints):
+        """luna 가 답한 팁 좌표를 실험 기록에 (세트 사진이 아니면 없음)"""
+        if isinstance(hints, dict) and hints.get("luna_coords"):
+            self.report.item(i, **{LUNA_KEY: hints["luna_coords"]})
 
     def split_items(self):
         """세트 나누기 -> 만들 목록. 실패하면 오류 이벤트를 보내고 None"""
         self.put("sets_stage", S.BannerStageEvent(item=0, step="analyzing", text="세트 나누는 중..."))
+        self.progress.phase("splitting", 2, "사진에서 팁 세트 나누는 중")
         try:
             work_items, info, dropped = self.split_all()
         except UserError as e:
@@ -501,6 +558,7 @@ class BannerJob:
         names = self.req["names"]
         for i, (n, lab) in enumerate(info):
             self.report.item(i, **{"원본 사진": names[n] if n < len(names) else n + 1, "세트 설명": lab})
+            self.record_luna_coords(i, work_items[i][2])
         self.put("sets", S.BannerSetsEvent(total=len(work_items), dropped=dropped, items=[
             S.BannerSetItem(item=i, source=n, label=lab, thumb=data_url(w[1], SET_PREVIEW_QUALITY), is_set=bool(w[2]),
                             tips_chart=self.chart_url(w),
@@ -513,6 +571,7 @@ class BannerJob:
         today = cost.summary()["today"] if (self.show_cost and cost) else None
         usd = self.totals["usd"] if (self.show_cost and self.totals["priced"]) else None
         krw = usd * cost.krw if (usd is not None and cost and cost.krw) else None
+        self.progress.finish(self.totals["ok"], total)
         self.put("done", S.BannerDoneEvent(total=total, ok=self.totals["ok"], failed=self.totals["failed"],
                                            usd=usd, krw=krw, today=today))
 
@@ -525,6 +584,16 @@ class BannerJob:
         return self.split_items()
 
     def run_all(self):
+        """생성 요청 1번. 서빙 API 도 이걸 바로 불러요.
+        끝나면(취소 · 오류 포함) Langfuse 로 실행 숫자를 보내요 (키가 있을 때만, 엑셀 저장과 따로)."""
+        run_bind(self.report)                 # 세트 나누기 등 '전체' 단계도 보고서에
+        try:
+            self._run_all()
+        finally:
+            run_unbind()
+            self.report.share()
+
+    def _run_all(self):
         if self.cancel_event.is_set():
             return
         work_items = self.work_list()
@@ -532,6 +601,15 @@ class BannerJob:
             return
         n_items = len(self.req["items"])
         print(f"\n배너 요청: {len(work_items)}장" + (f" (사진 {n_items}장에서 세트 나눔)" if self.req["split"] else ""))
+        self.run_items(work_items)
+        if not self.cancel_event.is_set():
+            self.done_event(len(work_items))
+
+    def run_items(self, work_items):
+        """결과마다 동시에 만들어요. 그동안 몇 초마다 진행률을 다시 계산해요."""
+        self.progress.start_items(len(work_items))
+        stop_tick = threading.Event()
+        threading.Thread(target=self.tick_progress, args=(stop_tick,), daemon=True).start()
         threads = []
         for i, (raw, d, tip) in enumerate(work_items):
             if self.cancel_event.is_set():      # 취소되면 더 시작하지 않아요
@@ -541,15 +619,16 @@ class BannerJob:
             threads.append(t)
         for t in threads:
             t.join()
-        if not self.cancel_event.is_set():
-            self.done_event(len(work_items))
+        stop_tick.set()
+
+    def tick_progress(self, stop):
+        while not stop.wait(PROGRESS_TICK_SECONDS):
+            self.progress.tick()
 
     def run_all_report(self):
-        run_bind(self.report)                 # 세트 나누기 등 '전체' 단계도 보고서에
         try:
             self.run_all()
         finally:
-            run_unbind()
             self.q.put(None)
             self.report.save()                # outputs/nailshot/reports/실험보고서_<시각>.xlsx + 누적
 

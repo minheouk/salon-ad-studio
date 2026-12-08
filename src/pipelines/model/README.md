@@ -246,7 +246,10 @@ fc-cache -f
 | `design_analysis.model` | `gpt-6-luna` | 인식 모델 (세트 나누기 · 팁 인식 · 장면 고르기) |
 | `banner.max_designs` | `1` | 한 번에 올릴 수 있는 사진 수 |
 | `banner.original_ratio` · `natural_level` | `0` · `0` | 장면 사진: 원본 사진을 따르는 비율 · 자연스럽게 입히는 정도 (0~100) |
-| `banner.guide_original_ratio` · `guide_natural_level` | `40` · `10` | 동그란 사진: 같은 뜻 (0~100) |
+| `banner.guide_original_ratio` · `guide_natural_level` | `30` · `0` | 동그란 사진: 같은 뜻 (0~100) |
+| `banner.guide_ornament_original_ratio` | `90` | 동그란 사진에서 장식(비즈 · 진주 · 큐빅 · 참 · 캐릭터)이 있는 손가락만 쓰는 원본 비율 |
+| `banner.scene_design_from_guide` | `true` | 장면 사진은 동그란 사진을 손가락별로 자른 조각만 보고 그려요 (원본 사진 · 원본에서 읽은 글은 안 보냄). 조각에는 가이드와 같은 글자(I · M · R · L)를 붙이고 다른 손톱은 회색으로 덮어요 |
+| `banner.scene_crop_max_pad` | `0.1` | 결과 비율(4:5)과 많이 다른 장면 사진은 손톱이 모두 들어가게 먼저 잘라요. 늘여 채우는 부분이 이 비율 이하가 되게 |
 | `banner.auto_check` | `true` | 장면 결과 자동 검수 (luna 손가락 판정). 결과는 실험 보고서에 들어갑니다. |
 | `sheet.max_sets` | `12` | 사진 1장에서 만드는 최대 장수. 넘는 세트는 뺍니다 (비용 보호). |
 | `sheet.skip_incomplete` | `true` | 가장자리에서 잘린 세트는 뺍니다. |
@@ -318,6 +321,47 @@ src/pipelines/model/hand_info/
 - 비용을 아끼려면: 시험할 때는 세트가 적은 사진, `sheet.max_sets` 를 작게 두세요.
 - 가격은 `prices.json`(2026-11-23 확인) 기준입니다. 실제 청구액은 OpenAI 대시보드에서 확인하세요.
 
+#### Langfuse 기록 (키가 있을 때만, 숫자만)
+
+`langfuse` 패키지는 루트 `requirements.txt` 에 들어 있습니다. 켜고 끄는 기준은 패키지가 아니라 **`.env` 의 키**입니다(`nailshot/tracing.py` 의 `tracing_on()`).
+`LANGFUSE_PUBLIC_KEY` · `LANGFUSE_SECRET_KEY` 가 둘 다 있을 때만 기록하고, 키가 없으면 Langfuse 를 불러오지도 않아 아무것도 보내지 않습니다. 서비스 · 서빙 환경의 `.env` 에는 Langfuse 키를 넣지 않습니다.
+
+**실행 방법 (모델팀 실험)**
+
+1. 패키지 설치: `pip install -r requirements.txt` (이미 설치했다면 `langfuse` 만 새로 깔립니다)
+2. 레포 맨 위 `.env` 에 키를 넣습니다. Langfuse 키와 팀 프로젝트 초대는 PM에게 받습니다.
+   ```
+   LANGFUSE_PUBLIC_KEY=pk-lf-...
+   LANGFUSE_SECRET_KEY=sk-lf-...
+   LANGFUSE_BASE_URL=https://us.cloud.langfuse.com
+   ```
+3. 서빙 API 서버를 자기 포트로 켭니다. 포트는 `docs/vm_member_guide.md` 의 포트 표에 있는 자기 API 포트(`800N`)입니다.
+   ```
+   python -m src.pipelines.serving.api.server --port <내 API 포트>
+   ```
+4. 다른 터미널에서 `/generate` · `/edit` · `/copy` 요청을 보냅니다. 요청 필드는 `src/pipelines/serving/mock/README.md` 에 있습니다. 실제 OpenAI 를 부르므로 비용이 듭니다.
+5. Langfuse 웹(`https://us.cloud.langfuse.com`) → **Tracing** 에서 기록을 봅니다. 화면에 뜨기까지 수십 초 걸릴 수 있습니다.
+   - 각 항목의 Input · Output 이 비어 있거나 `[기록 안 함]` 이면 정상입니다(langfuse 버전에 따라 다름). 프롬프트 · 사진 · 답변은 Langfuse 에 넘기지 않습니다.
+   - 모델 · 토큰 · 비용 · 걸린 시간이 보이고, 실패한 호출은 `ERROR` 로 남습니다.
+
+끄려면 `.env` 에서 두 키를 지우고 서버를 다시 켭니다.
+
+| 무엇 | Langfuse에서 |
+|---|---|
+| 사진 생성 · 수정 (장면 · 동그란 사진 · 자동 검수 다시 그리기 · `/edit`) | `OpenAI-image-edit`: 모델 · 토큰 · 비용 · 걸린 시간 · 오류 |
+| 광고 문구 (`/copy`) | `인스타 게시물 작성`: 모델 · 토큰 · 비용 · 걸린 시간 · 오류 |
+| 사진 인식 (luna) | `OpenAI-generation`: 모델 · 토큰 · 비용 · 걸린 시간 · 오류 |
+| 생성 요청 1번 (`/generate`, 실험 서버 모두) | trace `nailshot 실험 <시각>` → 세트마다 단계별 걸린 시간, 실패한 세트는 ERROR |
+| 세트 비용, 평가 · 자동 검수 숫자, 총 비용 · 시간 | 점수(Scores) |
+
+- 호출마다 기록은 `openai_model.py` 의 `_responses` · `_edit_once` 가 `tracing.record_call` 로 직접 남깁니다. `langfuse.openai` 자동 기록은 쓰지 않습니다.
+- 비용은 `prices.json` 으로 계산해 엑셀 보고서와 같은 값입니다. 가격표에 없는 모델은 비용 칸이 비어 있습니다.
+- 비용은 호출 항목에만 넣습니다. `nailshot 실험` trace 의 단계에도 넣으면 Langfuse 비용 합계가 두 번 더해집니다.
+
+- **기록 범위(팀 결정):** 프롬프트 · 사진 · 답변 · 매장 정보는 보내지 않고, 들어가더라도 `[기록 안 함]` 으로 지웁니다.
+- Langfuse 는 mask 를 적용하기 전에 입력 속 사진을 따로 올리는 기능(media upload)이 있어서, `tracing.py` 가 `LANGFUSE_MEDIA_UPLOAD_ENABLED=false` 로 끕니다. 화면에 `[기록 안 함]` 으로 보여도 사진이 저장되는 것을 막기 위해서입니다.
+- Langfuse 기록이 실패해도 생성 결과와 엑셀 보고서에는 영향이 없습니다.
+
 ---
 
 ### 10. 폴더 구성
@@ -327,10 +371,12 @@ src/pipelines/model/hand_info/
 | 경로 | 설명 |
 |---|---|
 | `nailshot/banner.py` · `uploads.py` | 요청 흐름(세트 나누기 → 가격표 → 결과마다 인식 · 생성) · 올린 사진 읽기 |
+| `nailshot/progress.py` | 전체 진행률 (세트 나누기 0→10% · 팁 나누기 10→20% · 결과 만들기 20→99% · 끝 100%). `BannerJob` 이 `progress` 이벤트(`api_schema.BannerProgressEvent`)로 내보내요 |
 | `nailshot/price_sheet.py` | 가격표 그리기 (세트 오른쪽에 만원 단위 라벨) |
 | `nailshot/openai_model.py` · `luna.py` · `scene_gen.py` · `guide_gen.py` · `auto_check.py` | OpenAI 호출: 인식(luna) · 장면 생성 · 동그란 사진 생성(Image-2) · 자동 검수 |
 | `nailshot/sheet.py` · `tip_crop.py` · `tip_clean.py` · `tip_shape.py` · `nail_ref.py` | 팁 세트 찾기 · 회전 보정 · 팁 하나씩 자르기 · 모양 다듬기 · 손톱 모양 표본 |
-| `nailshot/scenes.py` · `paste.py` · `fingers.py` · `geometry.py` · `scene_guide.py` | 장면 사진 · 손가락 정보 · 팁 얹기 · 장면 가이드 그림 |
+| `nailshot/scenes.py` · `paste.py` · `fingers.py` · `geometry.py` · `scene_guide.py` · `scene_fit.py` | 장면 사진 · 손가락 정보 · 팁 얹기 · 장면 가이드 그림 · 비율이 다른 장면 사진 자르기 |
+| `nailshot/tracing.py` · `coord_log.py` | Langfuse 숫자 기록 · 실험 기록에 남기는 luna 팁 좌표 |
 | `nailshot/prompts_luna.py` · `prompts_image.py` · `prompt_text.py` | 모델에 보내는 지시문 |
 | `nailshot/config.py` · `cost.py` · `report.py` · `images.py` · `tip_chart.py` · `fake_model.py` | 경로·설정 · 비용 기록 · 실험 보고서 · 이미지 공통 · 팁 미리보기 · 요금 없는 시험용 가짜 모델 |
 | `api_schema.py` | 모델이 내보내는 진행 이벤트 형식과 품질 단계(`QUALITY_TO_LEVEL`). 서빙 API가 씁니다. |
