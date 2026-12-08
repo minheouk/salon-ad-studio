@@ -18,7 +18,7 @@ from src.pipelines.serving.api.model_loader import apply_quality, model_options
 from src.pipelines.serving.common import generation as common_generation
 from src.pipelines.serving.common.http_api import ApiHandler
 from src.pipelines.serving.common.validation import MAX_FILE_BYTES
-from tests.serving.test_mock_server import STORE_FIELDS, copy, edit, generate, request
+from tests.serving.test_mock_server import STORE_FIELDS, cancel, copy, edit, generate, generate_with_id, request
 
 from nailshot import banner  # isort: skip  (price_table_image가 모델 폴더를 불러오기 경로에 넣은 뒤에 불러온다)
 from nailshot.config import QUALITY, UserError, load_settings
@@ -77,10 +77,12 @@ class FakeModel:
         return "right"
 
     def generate_scene(self, scene, design, **kw):
-        with self.lock:
-            self.scene_calls.append(kw)
-            number = len(self.scene_calls)
-        time.sleep(self.scene_delay)
+        # 실제 모델처럼 이미지 호출 자리(slots)를 얻은 뒤에 호출한다.
+        with self.slots:
+            with self.lock:
+                self.scene_calls.append(kw)
+                number = len(self.scene_calls)
+            time.sleep(self.scene_delay)
         if number <= self.failing_scenes:
             raise UserError(400, "OpenAI 안전 필터에 걸린 사진이에요.", "CONTENT_POLICY")
         return Image.new("RGB", (1024, 1280), (255, 0, 0)), 10, {"usd": 0.0}
@@ -375,3 +377,90 @@ def test_price_table_can_still_be_posted(api):
     _, _, body = generate(api, PROMPT, [PHOTO])
     price_table = request(api + body["results"][0]["url"])[2]
     assert copy(api, [price_table])[0] == 200
+
+
+# ---------------------------------------------------------------- AI-04 처리 중 중지
+REQUEST_ID = "c139af41-16d1-40f8-b61e-bf60d4f1da34"
+
+
+def wait_until(condition, seconds: float = 5) -> None:
+    end = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < end, "기다린 상태가 오지 않았습니다"
+        time.sleep(0.02)
+
+
+def in_background(send) -> tuple[threading.Thread, dict]:
+    outcome = {}
+    thread = threading.Thread(target=lambda: outcome.update(response=send()))
+    thread.start()
+    return thread, outcome
+
+
+def test_cancel_stops_generation_after_the_running_calls(api, model, monkeypatch):
+    jobs = []
+    real = banner.BannerJob.run_all
+    monkeypatch.setattr(banner.BannerJob, "run_all", lambda job: (jobs.append(job), real(job)))
+    model.scene_delay = 1
+    thread, outcome = in_background(lambda: generate_with_id(api, REQUEST_ID, PROMPT))
+    wait_until(lambda: model.scene_calls)
+
+    assert cancel(api, REQUEST_ID)[1]["status"] == "cancelled"
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+    status, body = outcome["response"]
+    assert (status, body["error"]["code"]) == (504, "TIMEOUT")
+    assert jobs[0].cancel_event.is_set()
+    # 이미 보낸 호출(처리 자리 2개)은 끝나지만, 자리를 기다리던 세 번째 세트는 호출하지 않는다.
+    time.sleep(1.5)
+    assert len(model.scene_calls) == 2
+
+
+def test_timeout_also_skips_sets_still_waiting_for_a_slot(api, model, monkeypatch):
+    monkeypatch.setitem(common_generation.SERVER_TIMEOUT_SECONDS, common_generation.IMAGES, 1)
+    model.scene_delay = 1.5
+    assert error_of(generate(api, PROMPT, [PHOTO])) == (504, "TIMEOUT", None)
+    time.sleep(2)
+    assert len(model.scene_calls) == 2
+
+
+def test_cancel_during_price_reading_starts_no_image_work(api, model):
+    reading = threading.Event()
+    real = model.read_prices
+
+    def slow_read(text):
+        reading.set()
+        time.sleep(0.5)
+        return real(text)
+
+    model.read_prices = slow_read
+    thread, outcome = in_background(lambda: generate_with_id(api, REQUEST_ID, PROMPT))
+    reading.wait(5)
+    assert cancel(api, REQUEST_ID)[1]["status"] == "cancelled"
+    thread.join()
+
+    assert outcome["response"][0] == 504
+    assert model.sheet_calls == [] and model.scene_calls == []
+
+
+def test_cancel_between_label_check_and_price_table_edit_skips_the_image_call(api, model):
+    price_table = make_price_table(api)
+    real = model._luna_json
+
+    checking = threading.Event()
+
+    def slow_check(*args, **kwargs):
+        checking.set()
+        time.sleep(0.5)
+        return real(*args, **kwargs)
+
+    model._luna_json = slow_check
+    ApiHandler.generator = ModelGenerator(model)
+    fields = [("imagePrompt", "배경만 밝게"), ("requestId", REQUEST_ID)]
+    thread, outcome = in_background(lambda: edit(api, fields, [price_table]))
+    checking.wait(5)
+    assert cancel(api, REQUEST_ID)[1]["status"] == "cancelled"
+    thread.join()
+
+    assert error_of(outcome["response"]) == (504, "TIMEOUT", None)
+    assert model.edit_calls == []

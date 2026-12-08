@@ -66,10 +66,11 @@ class ModelGenerator(Generator):
     def call_model(self, job: Job, deadline: float) -> Output:
         fields = {name: value.strip() for name, value in job.fields.items()}
         if job.kind == IMAGES:
-            results = generate_ads(self.model, job.files[0], fields["prompt"], fields.get("shop", ""), deadline)
+            shop = fields.get("shop", "")
+            results = generate_ads(self.model, job.files[0], fields["prompt"], shop, deadline, job.cancelled)
             return Output(results=results)
         if job.kind == EDIT:
             common, individual = fields.get("commonPrompt", ""), fields.get("imagePrompt", "")
-            results = edit_ad(self.edit_model, self.judge_model, job.files[0], common, individual)
+            results = edit_ad(self.edit_model, self.judge_model, job.files[0], common, individual, job.cancelled)
             return Output(results=results)
         return Output(copy=write_copy(self.copy_model, job.files, fields))

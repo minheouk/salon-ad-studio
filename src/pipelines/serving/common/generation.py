@@ -90,6 +90,12 @@ def timeout_error(kind: str) -> ApiError:
     )
 
 
+def stop_if_cancelled(cancelled: threading.Event, kind: str) -> None:
+    """중지 요청(AI-04)을 받았으면 다음 단계로 넘어가지 않는다. 원래 요청은 504 TIMEOUT으로 끝난다."""
+    if cancelled.is_set():
+        raise timeout_error(kind)
+
+
 def failed_error(kind: str) -> ApiError:
     return ApiError("GENERATION_FAILED", FAILED_MESSAGES[kind], 502)
 
