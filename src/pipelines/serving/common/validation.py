@@ -9,9 +9,9 @@ from dataclasses import dataclass
 
 # /generate: 웹은 네일 팁 세트 사진 1장을 보낸다.
 MAX_PHOTOS = 1
-# /copy: 게시 미리보기에서 고른 최종 이미지. 생성 결과 최대 장수(가격표 1 + 네일 팁 12)로 임시로 정했다.
+# /copy: 게시용으로 고른 이미지 중 네일 팁만 온다(가격표는 웹이 뺀다). 생성 결과의 네일 팁 최대 장수 12로 임시로 정했다.
 # 장수·용량 한도는 아직 정해지지 않았다. 최종 작업 후 서비스팀과 맞춘다.
-MAX_COPY_IMAGES = 13
+MAX_COPY_IMAGES = 12
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_PROMPT_CHARS = 200
 # 짧은 변이 512px보다 작으면 광고 이미지로 쓰기에 화질이 부족하다.
