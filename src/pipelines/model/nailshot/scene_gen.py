@@ -57,7 +57,6 @@ from nailshot.scene_fit import SCENE_CROP_MAX_PAD, fit_scene
 from nailshot.scene_guide import (
     GUIDE_FINGER_CROPS,
     NAIL_GUIDE_EN,
-    CLOSEUPS_REF_EN,
     GUIDE_ONLY_EN,
     GUIDE_SHAPE_EN,
     PRETURN_ORIG_EN,
@@ -69,6 +68,7 @@ from nailshot.scene_guide import (
     SCENE_TIP_LENGTH,
     finger_map_text,
     closeup_fingers_text,
+    closeups_ref_text,
     hidden_refs_text,
     hide_fingers,
     guide_finger_crops,
@@ -151,8 +151,8 @@ class SceneMixin:
         받지 않는 옵션은 빼고 한 번 더 보내고, 오류는 사용자에게 보여 줄 UserError 로 바꿔요."""
         import openai
         st = {"stream": bool(kw.get("stream"))}
-        t0 = time.time()
         with self.slots:
+            t0 = time.time()                      # 자리(slots)를 얻은 뒤부터: 줄 서서 기다린 시간은 생성 시간에 안 넣어요
             try:
                 try:
                     b64, usage = self._edit_once(kw, st, on_partial_b64)
@@ -548,7 +548,7 @@ class SceneMixin:
             sp.strict = bool(sp.crop_idx)
         if sp.strict:
             names, missing = closeup_fingers_text(sp.tip_fingers, sp.crop_idx)
-            return names, missing, CLOSEUPS_REF_EN.format(side=side)
+            return names, missing, closeups_ref_text(side, sp.crop_idx)
         sp.gi, sp.oi = self._add_refs(sp, g_img, o_img)
         sp.orn_oi = self._add_ornament_original(sp, design, analysis)
         names, missing = scene_fingers_text(sp.tip_fingers, analysis, sp.gi, sp.oi)

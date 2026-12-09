@@ -230,11 +230,33 @@ GUIDE_SHAPE_EN = (
 
 CLOSEUPS_REF_EN = (
     "The new nail designs come from close-ups of this SAME tip set already worn on another {side} hand: each close-up "
-    "shows exactly ONE finger's worn nail in its center, marked with that finger's letter in its corner (I index, M "
-    "middle, R ring, L little - the same letters as the nail guide), and is already turned to the direction of that "
-    "nail in image 1. The close-up marked R goes ONLY onto the nail labeled R in the nail guide, M only onto M, and so "
-    "on - pair them by letter, never by order or position. Copy only the nail, never the hand, skin, letter or "
+    "shows exactly ONE finger's worn nail in its center, marked with that finger's letter in its corner ({letters} - "
+    "the same letters as the nail guide), and is already turned to the direction of that nail in image 1. There are "
+    "exactly {n} close-ups for exactly {n} labeled nails: every labeled nail gets the one close-up with its letter "
+    "and every close-up is used exactly once. The close-up marked {example} goes ONLY onto the nail labeled "
+    "{example} in the nail guide, and so on - pair them by letter, never by order or position (the nails sit in a "
+    "different order from top to bottom in each photo).{thumb} Copy only the nail, never the hand, skin, letter or "
     "background of a close-up. ")
+
+# 엄지는 장면마다 자리가 크게 달라요 (컵 위로 접혀 맨 위 · 옆으로 누워 맨 아래 ...). 위에서부터 차례로 짝 맞추면 한 칸씩 밀려요
+CLOSEUP_THUMB_EN = (
+    " The thumb counts too: the close-up marked T goes onto the nail labeled T even when that thumb nail is small, "
+    "tucked, turned sideways or sits at the very top or bottom of image 1 - never skip it, never give the thumb "
+    "another finger's design.")
+
+
+def closeup_letters(crops):
+    """보낸 확대 사진의 글자 안내 (T thumb, I index, ...) - 실제로 보낸 손가락만. 예전에는 I · M · R · L 만 적혀 있어
+    엄지가 보이는 장면에서 T 조각이 설명에 없어, 모델이 위에서부터 차례로 짝 맞추다 한 칸씩 밀렸어요."""
+    return ", ".join(f"{GUIDE_LABEL[k]} {FINGERS[k - 1].split()[0]}" for k in sorted(crops))
+
+
+def closeups_ref_text(side, crops):
+    """장면 프롬프트: 손가락별 확대 사진 소개 (crops = {손가락: 이미지 번호})."""
+    ks = sorted(crops)
+    example = GUIDE_LABEL[next((k for k in ks if k != 1), ks[0])]
+    return CLOSEUPS_REF_EN.format(side=side, letters=closeup_letters(crops), n=len(ks), example=example,
+                                  thumb=CLOSEUP_THUMB_EN if 1 in crops else "")
 
 
 def closeup_fingers_text(fingers, crops):
@@ -247,7 +269,7 @@ def closeup_fingers_text(fingers, crops):
 
 
 def mark_closeup(img, k):
-    """손가락별 확대 사진 귀퉁이에 가이드 그림과 같은 글자(I · M · R · L)를 붙여요."""
+    """손가락별 확대 사진 귀퉁이에 가이드 그림과 같은 글자(T · I · M · R · L)를 붙여요."""
     from PIL import ImageDraw
     out = img.convert("RGB").copy()
     d = ImageDraw.Draw(out)

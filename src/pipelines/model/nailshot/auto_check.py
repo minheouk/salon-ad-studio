@@ -16,7 +16,7 @@ from nailshot.prompts_luna import (
     EVAL_FINGER_SCHEMA,
     EVAL_JUDGE,
 )
-from nailshot.report import box_iou_dice, run_check, seen_tip
+from nailshot.report import box_iou_dice, run_check, run_report_used, seen_tip
 from nailshot.scene_guide import nail_guide_image
 from nailshot.sheet import _price_font
 
@@ -76,6 +76,10 @@ def auto_check_cfg(settings):
         c["check_delta_e"] = float(c["check_delta_e"])
     except (TypeError, ValueError):
         c.update(check_candidates=1, check_retries=1, check_delta_e=0.0)
+    if c["check_candidates"] == 1 and c["check_retries"] == 0 and not run_report_used():
+        # 후보 1장 · 다시 그리기 0번이면 검수해도 그림이 바뀌지 않아요 (판정은 보고서 숫자로만 쓰여요).
+        # 그 숫자를 아무도 안 쓰면(서비스 서빙: 엑셀 저장 X · Langfuse 키 X) luna 를 부르지 않아요 (세트마다 몇 초 절약)
+        return None
     return c
 
 

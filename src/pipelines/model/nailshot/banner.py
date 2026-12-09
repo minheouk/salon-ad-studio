@@ -42,6 +42,7 @@ from nailshot.sheet import (
     sets_reading_order,
     sheet_turn,
     straighten_sheet,
+    unmirror_set_photo,
 )
 from nailshot.tip_chart import tip_chart
 from nailshot.tip_crop import TIP_HI_RECUT, tip_crops
@@ -59,6 +60,25 @@ def data_url(img, quality=90, half=False):
 
 SET_PREVIEW_QUALITY = 92
 PROGRESS_TICK_SECONDS = 2      # 생성 중 진행률을 다시 계산하는 간격
+# 손톱 끝 방향: 요청에 없으면 모든 사진을 '손톱 끝 = 아래'로 처리해요 (luna 로 위/아래를 판단하지 않아요).
+#   손톱 끝이 위로 놓인 사진도 아래로 보고 처리해요 -> 그런 사진은 팁이 거꾸로 붙어요 (업로드 안내로 막아요)
+#   "" = 예전처럼 luna 세트 확인으로 사진마다 판단
+DEFAULT_USER_DIR = "down"
+# 정한 방향과 luna 세트 확인이 모두 반대면 이미지 생성 전에 멈추기 (추가 호출 · 비용 없음).
+# 값 = 반대쪽 표가 전체 표에서 이 비율 이상일 때 멈춤. 0 = 끔 (지금: 어느 사진이든 멈추지 않고 정한 방향으로 처리)
+USER_DIR_CHECK = 0.0
+
+
+def req_user_dir(req):
+    """요청의 손톱 끝 방향 ("up" | "down"). 없거나 비었으면 DEFAULT_USER_DIR."""
+    v = str(req.get("user_dir") or "").strip().lower()
+    return v if v in ("up", "down") else DEFAULT_USER_DIR
+
+
+def set_view(d, tipset):
+    """모델에 보여 줄 세트 사진: 상하 거울 뒤집은 세트면 팁마다 좌우도 되돌린 사진 (팁 사진과 같은 모습), 아니면 그대로.
+    팁 자르기는 뒤집은 사진(d)과 그 좌표로 하니 d 는 바꾸지 않아요."""
+    return tipset.get("set_view", d) if isinstance(tipset, dict) else d
 
 
 def open_upload(raw, size):
@@ -99,22 +119,35 @@ def _add(v):
     return 0.0 if v is None else float(v)
 
 
+def known_sets_kw(model, n):
+    """돌린 사진에서 다시 찾을 때: 돌리기 전에 찾은 세트 수를 알려 줘요 ('더 찾기'를 다시 안 하게).
+    known_sets 를 모르는 모델(테스트용 등)에는 넘기지 않아요."""
+    import inspect
+    try:
+        ok = "known_sets" in inspect.signature(model.split_sheet).parameters
+    except (TypeError, ValueError):
+        ok = False
+    return {"known_sets": n} if ok and n else {}
+
+
 class BannerJob:
     """요청 하나. start() 로 뒤에서 돌리고 events() 로 SSE 를 내보내요."""
 
     def __init__(self, model, req, encode_result, design_out, show_cost, report=None):
         self.model = model
         # req: items, desc, prices, level, effort, length, shape, split, user_dir
-        #      (+ 있으면) names, price_rules, expected_sets, brand, repeat_price_for_all
+        #      (+ 있으면) names, price_rules, expected_sets, brand, repeat_price_for_all,
+        #      partial_preview (False = 중간 그림 안 만듦, 기본 True)
         self.req = req
         self.req.setdefault("names", [])
-        self.req.setdefault("user_dir", "")
+        self.req["user_dir"] = req_user_dir(self.req)
         self.encode_result = encode_result
         self.design_out = design_out
         self.show_cost = show_cost
         # 실험 보고서 (RunReport). 안 넘기면(서빙 API 등) 메모리에만 두고 저장 · 자동 평가(luna 심사 비용)는 안 해요
         self.evaluate = report is not None
         self.report = report if report is not None else RunReport({})
+        self.report.saved = self.evaluate         # 엑셀로 남기는 보고서인지 (자동 검수를 할지 정할 때 봐요)
         self.q = queue.Queue()
         self.cancel_event = threading.Event()
         self.totals = {"ok": 0, "failed": 0, "usd": 0.0, "priced": True}
@@ -200,6 +233,7 @@ class BannerJob:
 
     def analyze(self, raw, d, tipset, tip_imgs):
         """디자인 인식 (+ 팁마다 캐릭터 방향 힌트)"""
+        d = set_view(d, tipset)                  # 뒤집은 세트도 팁 사진과 같은 모습으로 (거울상 X)
         if tipset and tip_imgs:
             # 장면 추천에서 브라우저가 되돌려 보내는 세트 미리보기와 같은 캐시 키를 써요.
             raw = base64.b64decode(data_url(d, SET_PREVIEW_QUALITY).partition(",")[2])
@@ -280,13 +314,15 @@ class BannerJob:
         hand = self.pick_scene(i, an)
         handimg = ImageOps.exif_transpose(Image.open(scene_path(hand["id"]))).convert("RGB")
         self.stage(i, "applying", "장면 사진에 네일 입히고 음료 색 · 배경 바꾸는 중...")
+        # 중간 그림(미리보기): 화면이 받을 때만. 서빙은 안 써서(partial_preview=False) 스트리밍 자체를 안 해요 (시간 · 출력 토큰 절약)
+        on_partial = (lambda im, k: self.put("item_partial", S.BannerPartialEvent(
+            item=i, phase="banner", index=k, image=data_url(im, 70, half=True)))) if r.get("partial_preview", True) else None
         img, ms, info = self.model.generate_scene(
             handimg, ref, desc=r["desc"], size=r["level"], scene_id=hand["id"], analysis=an,
-            on_partial=lambda im, k: self.put("item_partial", S.BannerPartialEvent(
-                item=i, phase="banner", index=k, image=data_url(im, 70, half=True))),
+            on_partial=on_partial,
             nail_length=r["length"], nail_shape=r["shape"],
-            tip_images=tip_imgs, set_image=clean_set_photo(d, tipset) if isinstance(tipset, dict) else None,
-            set_hide=(lambda hide: clean_set_photo(d, tipset, hide)) if isinstance(tipset, dict) else None)
+            tip_images=tip_imgs, set_image=clean_set_photo(set_view(d, tipset), tipset) if isinstance(tipset, dict) else None,
+            set_hide=(lambda hide: clean_set_photo(set_view(d, tipset), tipset, hide)) if isinstance(tipset, dict) else None)
         self.check_cancelled()
         data, mime = self.encode_result(img)
         item_usd = info.get("usd")
@@ -322,7 +358,8 @@ class BannerJob:
             full_up = rotate_keep(open_upload(raw, 2560), turn)[0]
             full_up.thumbnail((1536, 1536))
             print(f"  [회전 보정] {n + 1}번 사진을 {turn:.1f}도 돌렸어요 -> 돌린 사진에서 세트를 다시 찾아요")
-            sets2, cost2 = self.model.split_sheet(full_up, expected_sets=expected_sets)
+            sets2, cost2 = self.model.split_sheet(full_up, expected_sets=expected_sets,
+                                                  **known_sets_kw(self.model, len(sets)))
             self.check_cancelled()
             self.add_cost(cost2.get("usd"))
             if sets2:
@@ -445,13 +482,35 @@ class BannerJob:
         return out, info, dropped
 
     # ------------------------------------------------------------------ 세트마다 손톱 끝 위/아래
+    def check_user_dir(self, n, out, info, datas, user_dir):
+        """정한 방향(user_dir)과 luna 세트 확인이 거의 모두 반대면 이미지 생성 전에 멈춰요 (USER_DIR_CHECK).
+        luna 세트 확인 결과만 세요 (이미 받은 답이라 추가 호출 · 비용 없음). 확인 결과가 없으면 그대로 진행."""
+        if not USER_DIR_CHECK:
+            return
+        up_v = dn_v = 0
+        for k, w in enumerate(out):
+            if info[k][0] == n and isinstance(w[2], dict) and datas[k]:
+                u, d_ = set_tip_votes(w[2], datas[k])
+                up_v += u
+                dn_v += d_
+        against = up_v if user_dir == "down" else dn_v
+        if not against or against < USER_DIR_CHECK * (up_v + dn_v):
+            return
+        want, other = ("아래", "위") if user_dir == "down" else ("위", "아래")
+        print(f"  [손톱 끝 방향] {n + 1}번 사진: {want}로 정했지만 luna 는 {other} {against}표 / {up_v + dn_v}표 -> 멈춰요")
+        # 세트 나누기 단계라 세트 칸(run_note)이 아직 없어요 -> 실험 요약에 남겨요 (엑셀 요약 시트. Langfuse 는 숫자만이라 안 가요)
+        self.report.meta["중단 사유"] = f"손톱 끝 방향: 정한 방향 {want}, luna {other} {against}/{up_v + dn_v}표"
+        raise UserError(422, f"사진 속 팁의 손톱 끝이 {other}쪽으로 놓여 있어요. 모든 팁을 손톱 끝이 {want}로 오게 놓고 "
+                        "다시 찍어 올려 주세요.", "INVALID_IMAGE")
+
     def photo_up(self, out, info, datas):
         """손톱 끝 위/아래는 업로드 사진 1장마다 한 번만 정해요 -> {사진 번호: 위인지}
         같은 사진의 세트는 모두 똑같이 (아래면 전부 상하 거울 뒤집기). 세트마다 따로 뒤집지 않아요"""
         user_dir = self.req["user_dir"]
         result = {}
         for n in {src for src, _ in info}:
-            if user_dir:       # 사용자가 정했어요: 위 = 그대로, 아래 = 세트마다 상하 거울 뒤집기 (luna 판단은 아예 안 써요)
+            if user_dir:       # 사용자가 정했어요: 위 = 그대로, 아래 = 세트마다 상하 거울 뒤집기 (luna 판단은 확인에만 써요)
+                self.check_user_dir(n, out, info, datas, user_dir)
                 result[n] = user_dir == "up"
                 print(f"  [손톱 끝 방향] {n + 1}번 사진: 사용자 지정 {TIP_DIR_KO[user_dir]} -> "
                       + ("그대로" if result[n] else "모든 세트를 상하 거울 뒤집기")
@@ -491,6 +550,11 @@ class BannerJob:
                   + f" · 팁 {len(data['tips'])}개 · 기준 {int(data.get('reference') or 0)}번"
                   + ("" if self.req["user_dir"] else f"  (luna 가 본 손톱 끝: {'위' if data.get('free_edge_at_top') else '아래'}"
                                                      f" - {data.get('note_ko', '')})"))
+        if h2.get("set_flipped"):                # 모델에 보여 줄 세트 사진은 팁마다 좌우도 되돌려요 (팁 사진과 같은 모습)
+            try:
+                h2["set_view"] = unmirror_set_photo(cr2, h2)
+            except Exception as e:
+                print(f"  ! 세트 사진 좌우 되돌리기 실패 - 뒤집은 사진 그대로: {e!r}")
         return (w[0] if cr2 is w[1] else png_of(cr2)), cr2, h2
 
     def orient_sets(self, out, info):
@@ -498,8 +562,17 @@ class BannerJob:
         self.put("sets_stage", S.BannerStageEvent(item=0, step="analyzing", text="세트마다 손톱 끝 방향 · 모양 확인 중..."))
         self.progress.phase("splitting", 6, "세트마다 손톱 끝 방향 · 모양 확인 중")
         insp = getattr(self.model, "inspect_set", None)
+
+        def inspect_one(k, w):
+            if not isinstance(w[2], dict):
+                return None
+            run_bind(self.report, k)                         # 작업 스레드도 보고서에 묶어야 '세트 확인' 단계가 남아요
+            try:
+                return inspect_set_safe(w[1], insp)
+            finally:
+                run_unbind()
         with ThreadPoolExecutor(max_workers=4) as ex:      # ① 세트마다 luna 확인 (아직 뒤집지 않아요)
-            datas = list(ex.map(lambda w: inspect_set_safe(w[1], insp) if isinstance(w[2], dict) else None, out))
+            datas = list(ex.map(inspect_one, range(len(out)), out))
         up = self.photo_up(out, info, datas)               # ② 사진마다 위/아래
         for k, w in enumerate(out):                        # ③ 사진 방향대로 세트마다 같은 처리
             if isinstance(w[2], dict):
@@ -551,6 +624,7 @@ class BannerJob:
         try:
             work_items, info, dropped = self.split_all()
         except UserError as e:
+            self.report.meta.setdefault("중단 사유", e.msg)      # 엑셀 요약용 (Langfuse 는 고정 문구 ERROR 만)
             self.put("item_error", S.BannerErrorEvent(item=0, status=e.status, code=e.code, message=e.msg))
             self.put("done", S.BannerDoneEvent(total=0, ok=0, failed=1, usd=None, krw=None, today=None))
             return None
@@ -560,7 +634,8 @@ class BannerJob:
             self.report.item(i, **{"원본 사진": names[n] if n < len(names) else n + 1, "세트 설명": lab})
             self.record_luna_coords(i, work_items[i][2])
         self.put("sets", S.BannerSetsEvent(total=len(work_items), dropped=dropped, items=[
-            S.BannerSetItem(item=i, source=n, label=lab, thumb=data_url(w[1], SET_PREVIEW_QUALITY), is_set=bool(w[2]),
+            S.BannerSetItem(item=i, source=n, label=lab, thumb=data_url(set_view(w[1], w[2]), SET_PREVIEW_QUALITY),
+                            is_set=bool(w[2]),
                             tips_chart=self.chart_url(w),
                             tip_images=[saved_tip_url(im) for im in (self.safe_tips(w[1], w[2]) or [])])
             for i, ((n, lab), w) in enumerate(zip(info, work_items))]))

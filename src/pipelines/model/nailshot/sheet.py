@@ -687,6 +687,30 @@ def _flip_set(cr, h):
     return ImageOps.flip(cr), h
 
 
+def unmirror_set_photo(cr, h):
+    """상하 거울 뒤집은 세트 사진(set_flipped) -> 팁마다 그 자리에서 좌우도 되돌린 사진 (= 팁마다 180도 돌리기).
+    팁 하나씩 자른 사진(tip_crop.unmirror_tips)과 같은 모습이 되게 해요. 세트 사진을 통째로 좌우 뒤집으면
+    왼쪽부터 엄지 ... 새끼 순서가 바뀌니, 팁마다 이웃 팁과의 가운데까지만 잘라 그 팁 중심을 축으로 뒤집어요.
+    비대칭 장식(한쪽 모서리 큐빅 · 리본 등)이 원본 세트 사진에서 거울상으로 보이지 않게. 뒤집지 않은 세트면 그대로."""
+    from PIL import ImageOps
+    if not h.get("set_flipped"):
+        return cr
+    xs = sorted(p[0] for p in h.get("pts") or [] if p)
+    if not xs:
+        return cr
+    W, H = cr.size
+    out = cr.copy()
+    for i, cx in enumerate(xs):
+        lo = (xs[i - 1] + cx) / 2 if i else 0.0
+        hi = (cx + xs[i + 1]) / 2 if i + 1 < len(xs) else float(W)
+        c = int(round(cx))
+        r = int(min(cx - lo, hi - cx, c, W - c))
+        if r < 2:
+            continue
+        out.paste(ImageOps.mirror(cr.crop((c - r, 0, c + r, H))), (c - r, 0))
+    return out
+
+
 def orient_set(cr, hints, data, up):
     """세로로 세운 세트 사진 + hints + luna 세트 확인 결과 + 사진 전체의 손톱 끝 방향(up) -> (세트 사진, 새 hints).
     up=False(사진 전체에서 손톱 끝이 아래)면 상하 거울 뒤집기 - 같은 사진의 모든 세트에 똑같이 (세트마다 따로 정하지 않아요).
