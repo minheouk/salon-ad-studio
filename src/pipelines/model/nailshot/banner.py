@@ -60,9 +60,19 @@ def data_url(img, quality=90, half=False):
 
 SET_PREVIEW_QUALITY = 92
 PROGRESS_TICK_SECONDS = 2      # 생성 중 진행률을 다시 계산하는 간격
-# 사용자(서빙)가 손톱 끝 방향을 정했는데 luna 세트 확인이 거의 모두 반대라고 보면 이미지 생성 전에 멈춰요 (추가 호출 · 비용 없음).
-# 값 = 반대쪽 표가 전체 표에서 이 비율 이상일 때 멈춤 (0 = 끔). 팁이 하나라도 정한 방향이면 진행해요 (luna 가 틀릴 수 있어서)
-USER_DIR_CHECK = 1.0
+# 손톱 끝 방향: 요청에 없으면 모든 사진을 '손톱 끝 = 아래'로 처리해요 (luna 로 위/아래를 판단하지 않아요).
+#   손톱 끝이 위로 놓인 사진도 아래로 보고 처리해요 -> 그런 사진은 팁이 거꾸로 붙어요 (업로드 안내로 막아요)
+#   "" = 예전처럼 luna 세트 확인으로 사진마다 판단
+DEFAULT_USER_DIR = "down"
+# 정한 방향과 luna 세트 확인이 모두 반대면 이미지 생성 전에 멈추기 (추가 호출 · 비용 없음).
+# 값 = 반대쪽 표가 전체 표에서 이 비율 이상일 때 멈춤. 0 = 끔 (지금: 어느 사진이든 멈추지 않고 정한 방향으로 처리)
+USER_DIR_CHECK = 0.0
+
+
+def req_user_dir(req):
+    """요청의 손톱 끝 방향 ("up" | "down"). 없거나 비었으면 DEFAULT_USER_DIR."""
+    v = str(req.get("user_dir") or "").strip().lower()
+    return v if v in ("up", "down") else DEFAULT_USER_DIR
 
 
 def set_view(d, tipset):
@@ -130,7 +140,7 @@ class BannerJob:
         #      partial_preview (False = 중간 그림 안 만듦, 기본 True)
         self.req = req
         self.req.setdefault("names", [])
-        self.req.setdefault("user_dir", "")
+        self.req["user_dir"] = req_user_dir(self.req)
         self.encode_result = encode_result
         self.design_out = design_out
         self.show_cost = show_cost
