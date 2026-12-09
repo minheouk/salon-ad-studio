@@ -280,9 +280,11 @@ class LunaMixin:
             pass
         return data
 
-    def split_sheet(self, img, effort=None, expected_sets=0):
+    def split_sheet(self, img, effort=None, expected_sets=0, known_sets=0):
         """⓪ 팁 모음 사진 1장 -> 세트 목록 [{tips:[{x,y}], tip_length, complete, summary_ko}], 비용 dict.
-        세트 사진이 아니면 빈 목록. expected_sets = 추가 요청에 적은 총 세트 수 (0 = 모름) -> 다르면 멈춰요."""
+        세트 사진이 아니면 빈 목록. expected_sets = 추가 요청에 적은 총 세트 수 (0 = 모름) -> 다르면 멈춰요.
+        known_sets = 같은 사진(돌리기 전)에서 이미 '더 찾기'까지 해서 찾은 세트 수 (0 = 없음).
+          처음 찾기에서 그만큼 찾으면 '더 찾기'를 다시 하지 않아요 (같은 사진을 두 번 확인했어요 · 멈추는 기준은 아니에요)."""
         sh = self.a.settings["sheet"]
         effort = effort if effort in REASONING else sh["reasoning_effort"]
         sets, cost = self._split_once(img, effort, expected_sets=expected_sets)
@@ -290,6 +292,9 @@ class LunaMixin:
         while sets and rounds < SPLIT_MORE_ROUNDS:      # 찾은 세트를 하얗게 가리고 남은 세트를 더 찾아요
             remaining = max(0, expected_sets - len(sets)) if expected_sets else 0
             if expected_sets and remaining == 0:
+                break
+            if not expected_sets and known_sets and len(sets) >= known_sets:
+                print(f"  세트 더 찾기 생략: 돌리기 전 사진에서 찾은 {known_sets}세트를 모두 다시 찾았어요")
                 break
             rounds += 1
             more, c2 = self._split_once(cover_found_sets(img, sets), effort, SPLIT_MORE_TEXT, quiet=True,

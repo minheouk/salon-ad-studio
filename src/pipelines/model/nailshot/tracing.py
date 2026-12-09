@@ -121,9 +121,16 @@ def _failed(it):
     return st.startswith("실패") or st.startswith("오류")
 
 
+NO_SET_ERROR = "세트를 만들기 전에 멈췄어요 (사진 확인 · 세트 수 불일치 등)"
+
+
 def send_run(lf, report_id, summary, items, steps):
-    """생성 요청 1번 -> trace 1개. 입력 · 출력(사진 · 글)은 보내지 않아요."""
+    """생성 요청 1번 -> trace 1개. 입력 · 출력(사진 · 글)은 보내지 않아요.
+    세트가 하나도 없으면(세트 나누기 단계에서 멈춤 - 손톱 끝 방향 반대 · 세트 수 불일치 등) 실행 자체를 ERROR 로 남겨요.
+    안 그러면 비용 · 시간이 아주 작은 '성공'처럼 보여 평균을 끌어내려요. 메시지는 고정 문구 (사진 이름 · 요청 글 X)."""
     root = lf.start_observation(name=f"nailshot 실험 {report_id}", as_type="span")
+    if not items:
+        root.update(level="ERROR", status_message=NO_SET_ERROR)
     for it in items:
         n = it.get("세트")
         sp = root.start_observation(name=f"세트 {n}", as_type="span")

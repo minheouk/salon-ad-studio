@@ -83,7 +83,9 @@ def _stage_name(label, model):
         return lab.strip("()").replace("평가: ", "평가 · ") + " (luna)"
     named = {"(디자인 인식)": "디자인 인식 · 손 고르기 (luna)", "(세트 나누기)": "세트 나누기 (luna)",
              "(가격 읽기)": "가격 읽기 (luna)", "(팁 다시 확인)": "팁 다시 확인 (luna)",
-             "(배너 계획서)": "배너 계획서 (luna)"}
+             "(배너 계획서)": "배너 계획서 (luna)", "(세트 확인)": "세트 확인 (luna)",
+             "(팁 축 재기)": "팁 축 재기 (luna)", "(인스타 게시물)": "인스타 게시물 작성 (luna)",
+             "(가격표 수정 확인)": "가격표 수정 확인 (luna)", "(프롬프트 수정)": "결과 수정 (Image-2)"}
     if lab in named:
         return named[lab]
     if model == "tip-paste":
@@ -97,6 +99,15 @@ def _stage_name(label, model):
     if lab.startswith("배너:"):
         return "배너 (Image-2)"
     return "네일 입히기 (Image-2)"
+
+
+def run_report_used():
+    """지금 스레드의 보고서 숫자를 누가 쓰는지: 엑셀로 저장하는 보고서(실험 서버)이거나 Langfuse 가 켜져 있으면 True.
+    서비스 서빙(보고서 메모리에만 · Langfuse 키 없음)이면 False. 보고서에 묶이지 않은 호출은 예전처럼 True."""
+    rb = _RUN_BIND.get(threading.get_ident())
+    if not rb:
+        return True
+    return bool(getattr(rb[0], "saved", True)) or tracing_on()
 
 
 def run_check(rows, **fields):
@@ -154,6 +165,7 @@ class RunReport:
         self.steps, self.items = [], {}
         self.ev_detect, self.ev_crop, self.ev_finger = [], [], []      # 자동 평가 (luna 심사)
         self.ev_check = []                                             # 자동 검수 (후보 · 다시 그리기마다 손가락별)
+        self.saved = True                                              # 엑셀로 저장하는 보고서 (서빙 BannerJob 은 False)
 
     def add_checks(self, i, rows, **fields):
         with self.lock:

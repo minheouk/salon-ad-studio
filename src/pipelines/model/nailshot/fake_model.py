@@ -23,7 +23,7 @@ class FakeModel:
     def read_prices(self, text):
         return parse_prices(text)          # --fake: luna 대신 정규식으로 (가격 라벨, 나머지 글, 위치 규칙, 세트 수)
 
-    def split_sheet(self, img, effort=None, expected_sets=0):
+    def split_sheet(self, img, effort=None, expected_sets=0, known_sets=0):
         time.sleep(0.4)          # 화면 확인용: 위아래로 2세트 (세트 수를 적었으면 그만큼)
         count = expected_sets or 2
         return [{"tips": [{"x": 0.15 + 0.17 * k, "y": (n + 1) / (count + 1)} for k in range(5)],

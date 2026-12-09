@@ -17,6 +17,7 @@ from nailshot.scene_guide import (
     GUIDE_ONLY_EN,
     GUIDE_SHAPE_EN,
     closeup_fingers_text,
+    closeups_ref_text,
     finger_map_text,
     mark_closeup,
 )
@@ -124,3 +125,24 @@ def test_each_closeup_greys_other_nails():
     left = sum(abs(r - 250) < 8 and abs(g - 220) < 8 for r, g, b in px)
     assert left < 0.01 * len(px), "중지 조각에 약지 손톱이 (가장자리 몇 점 말고는) 없어야"
     assert any(r < 110 and g < 30 for r, g, b in px), "중지 자기 손톱은 그대로"
+
+
+# ---- 모카빛 마블 네일과 라테 (2026-12-09 14:53): 엄지가 보이는 장면에서 디자인이 한 칸씩 밀렸어요 ----
+# 동그란 사진: 엄지 데이지 · 검지 노랑 · 중지 진주꽃 · 약지 글리터 · 새끼 세이지 (맞음)
+# 장면: 엄지 노랑 · 검지 진주꽃 · 중지 글리터 · 약지 세이지 · 새끼 세이지 (엄지 데이지 빠짐, 세이지 두 번)
+# 원인: 확대 사진 소개 글이 'I index, M middle, R ring, L little' 만 적혀 있어 T(엄지) 조각이 설명에 없었어요.
+#       이 장면은 엄지가 맨 위(컵 위로 접힘)라, 모델이 위에서부터 I · M · R · L 순서로 짝 맞추다 한 칸씩 밀렸어요.
+#       엄지가 안 보이는 장면(푸른 네일과 레몬 칵테일 등)은 T 조각이 없어서 문제가 없었어요.
+
+
+def test_closeup_intro_lists_thumb_when_thumb_is_sent():
+    t = closeups_ref_text("right", {1: 3, 2: 4, 3: 5, 4: 6, 5: 7})
+    assert "T thumb, I index, M middle, R ring, L little" in t
+    assert "exactly 5 close-ups for exactly 5 labeled nails" in t
+    assert "marked T goes onto the nail labeled T" in t, "엄지가 맨 위 · 맨 아래여도 건너뛰지 않게"
+
+
+def test_closeup_intro_without_thumb_lists_only_sent_letters():
+    t = closeups_ref_text("right", {2: 3, 3: 4, 4: 5, 5: 6})
+    assert "I index, M middle, R ring, L little" in t and "T thumb" not in t
+    assert "exactly 4 close-ups" in t and "marked T" not in t

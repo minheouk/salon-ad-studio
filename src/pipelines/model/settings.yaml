@@ -35,7 +35,8 @@ quality:
 
 request:
   design_max_size: 1024   # 디자인 사진을 이 크기(px) 안으로 줄여 보내요. 작을수록 입력 토큰↓
-  concurrency: 2          # 동시에 OpenAI 로 보내는 요청 수
+  concurrency: 6          # 동시에 OpenAI 로 보내는 이미지 요청 수 (예전 2: 세트가 2장씩 줄 서서 6세트면 3번 기다렸어요)
+                          #   OpenAI 계정 등급의 분당 이미지 한도를 넘으면 RATE_LIMITED 가 나요. 그때는 4 로 낮추세요
   timeout_sec: 240        # OpenAI 응답을 기다리는 최대 시간(초)
 
   # --- 속도 ---
@@ -160,7 +161,7 @@ banner:
                              #   원본 세트 사진을 '장식 모양 전용'으로 보내요 (장식 모양만 원본 참고, 방향 · 위치 · 나머지는 붙인 팁 그대로)
                              #   false = 방향 고정일 때 원본을 아예 안 보내던 예전 방식
   scene_design_from_guide: true  # 레퍼런스 장면 = 동그란 사진 손가락별 조각만 (동그란 사진 JSON 과 장면 JSON 으로 엄지 ~ 새끼를 짝 맞춰
-                             #   조각마다 가이드 그림과 같은 글자 I·M·R·L, 다른 손톱은 회색. 동그란 사진 전체는 안 보내요 - 위치로 짝 맞추는 실수 방지
+                             #   조각마다 가이드 그림과 같은 글자 T·I·M·R·L, 다른 손톱은 회색. 동그란 사진 전체는 안 보내요 - 위치로 짝 맞추는 실수 방지
                              #   손가락마다 조각을 장면 손톱 방향대로 돌려 보내요). 원본 사진(팁 · 세트)은 아예 안 보내고 원본 팁에서
                              #   읽은 디자인 글도 안 넣어요 -> 이때 original_ratio · scene_tip_images · scene_ornament_original 은 무시돼요.
                              #   원본 참고는 동그란 사진 만들 때만 (guide_original_ratio · guide_ornament_original_ratio)

@@ -46,7 +46,7 @@ REASONING = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 DEFAULTS = {
     "openai": {"model": "gpt-image-1.5", "complexity": "", "input_fidelity": "auto"},
     "quality": {"fast": "low", "normal": "medium", "high": "high"},
-    "request": {"design_max_size": 1024, "concurrency": 2, "timeout_sec": 240,
+    "request": {"design_max_size": 1024, "concurrency": 6, "timeout_sec": 240,
                 "partial_images": 2, "canvas_long_side": 1024, "api_output_format": "webp", "look_block": True},
     "debug": {"save_images": True},
     "design_analysis": {"enabled": True, "model": "gpt-5.4-mini", "reasoning_effort": "low",
