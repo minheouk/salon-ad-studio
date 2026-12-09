@@ -124,24 +124,29 @@ def _failed(it):
 NO_SET_ERROR = "세트를 만들기 전에 멈췄어요 (사진 확인 · 세트 수 불일치 등)"
 
 
+def _set_obs(root, it, steps):
+    """세트 1개 -> span 1개 (그 세트의 단계 · 세트 비용 · 오류 · 걸린 시간)."""
+    n = it.get("세트")
+    sp = root.start_observation(name=f"세트 {n}", as_type="span")
+    for s in steps:
+        if s.get("세트") == n:
+            _step_obs(sp, s)
+    if _num(it.get("세트 비용(USD)")):
+        sp.score(name="세트 비용(USD)", value=float(it["세트 비용(USD)"]))
+    if _failed(it):                                    # 오류는 남겨요 (팀 결정)
+        sp.update(level="ERROR", status_message=str(it.get("상태"))[:300])
+    _end(sp, it.get("총 걸린 시간(초)"))
+
+
 def send_run(lf, report_id, summary, items, steps):
     """생성 요청 1번 -> trace 1개. 입력 · 출력(사진 · 글)은 보내지 않아요.
-    세트가 하나도 없으면(세트 나누기 단계에서 멈춤 - 손톱 끝 방향 반대 · 세트 수 불일치 등) 실행 자체를 ERROR 로 남겨요.
+    세트가 하나도 없으면(세트 나누기 단계에서 멈춤 - 세트 수 불일치 등) 실행 자체를 ERROR 로 남겨요.
     안 그러면 비용 · 시간이 아주 작은 '성공'처럼 보여 평균을 끌어내려요. 메시지는 고정 문구 (사진 이름 · 요청 글 X)."""
     root = lf.start_observation(name=f"nailshot 실험 {report_id}", as_type="span")
     if not items:
         root.update(level="ERROR", status_message=NO_SET_ERROR)
     for it in items:
-        n = it.get("세트")
-        sp = root.start_observation(name=f"세트 {n}", as_type="span")
-        for s in steps:
-            if s.get("세트") == n:
-                _step_obs(sp, s)
-        if _num(it.get("세트 비용(USD)")):
-            sp.score(name="세트 비용(USD)", value=float(it["세트 비용(USD)"]))
-        if _failed(it):                                # 오류는 남겨요 (팀 결정)
-            sp.update(level="ERROR", status_message=str(it.get("상태"))[:300])
-        _end(sp, it.get("총 걸린 시간(초)"))
+        _set_obs(root, it, steps)
     for s in steps:
         if s.get("세트") == "전체":                  # 세트 나누기 · 가격 읽기처럼 사진 전체에 한 번
             _step_obs(root, s)
