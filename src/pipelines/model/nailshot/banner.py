@@ -476,11 +476,10 @@ class BannerJob:
             self.orient_sets(out, info)
         return out, info, dropped
 
-    # ------------------------------------------------------------------ 세트마다 손톱 끝 위/아래
+    # ------------------------------------------------------------------ 세트마다 손톱 끝 위/아래 (요청의 user_dir 대로)
     def photo_up(self, info):
-        """손톱 끝 위/아래는 업로드 사진 1장마다 한 번만 정해요 -> {사진 번호: 위인지}
-        같은 사진의 세트는 모두 똑같이 (아래면 전부 상하 거울 뒤집기). 세트마다 따로 뒤집지 않아요
-        방향은 요청의 user_dir 대로 정해요: 위 = 그대로, 아래 = 세트마다 상하 거울 뒤집기 (luna 판단은 쓰지 않아요)"""
+        """업로드 사진마다 손톱 끝이 위인지 -> {사진 번호: 위인지}. 요청의 user_dir 대로 정해요 (luna 판단은 쓰지 않아요).
+        위 = 그대로, 아래 = 그 사진의 세트를 모두 상하 거울 뒤집기"""
         user_dir = self.req["user_dir"]
         result = {}
         for n in {src for src, _ in info}:
@@ -519,7 +518,8 @@ class BannerJob:
         return (w[0] if cr2 is w[1] else png_of(cr2)), cr2, h2
 
     def orient_sets(self, out, info):
-        """세트마다 luna 가 세트 전체를 보고 손톱 끝 위/아래 · 모양 · 크기 확인 -> 아래면 상하 뒤집기 (out 을 바로 고쳐요)"""
+        """세트마다 luna 가 세트 전체를 보고 팁 위치 · 모양 · 크기 확인, 손톱 끝 방향은 요청의 user_dir 대로
+        -> 아래면 상하 뒤집기 (out 을 바로 고쳐요)"""
         self.put("sets_stage", S.BannerStageEvent(item=0, step="analyzing", text="세트마다 손톱 끝 방향 · 모양 확인 중..."))
         self.progress.phase("splitting", 6, "세트마다 손톱 끝 방향 · 모양 확인 중")
         insp = getattr(self.model, "inspect_set", None)
@@ -532,9 +532,9 @@ class BannerJob:
                 return inspect_set_safe(w[1], insp)
             finally:
                 run_unbind()
-        with ThreadPoolExecutor(max_workers=4) as ex:      # ① 세트마다 luna 확인 (아직 뒤집지 않아요)
+        with ThreadPoolExecutor(max_workers=4) as ex:      # ① 세트마다 luna 확인: 팁 위치 · 모양 · 크기 (아직 뒤집지 않아요)
             datas = list(ex.map(inspect_one, range(len(out)), out))
-        up = self.photo_up(info)              # ② 사진마다 위/아래
+        up = self.photo_up(info)                           # ② 사진마다 위/아래 (요청의 user_dir 대로)
         for k, w in enumerate(out):                        # ③ 사진 방향대로 세트마다 같은 처리
             if isinstance(w[2], dict):
                 out[k] = self.orient_one(k, w, datas[k], up[info[k][0]])
