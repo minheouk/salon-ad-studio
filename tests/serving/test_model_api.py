@@ -14,7 +14,7 @@ from PIL import Image
 
 from src.pipelines.serving.api import price_table_image
 from src.pipelines.serving.api.generation import ModelGenerator
-from src.pipelines.serving.api.model_loader import apply_quality, model_options
+from src.pipelines.serving.api.model_loader import apply_quality, keep_langfuse_off, model_options
 from src.pipelines.serving.common import generation as common_generation
 from src.pipelines.serving.common.http_api import ApiHandler
 from src.pipelines.serving.common.validation import MAX_FILE_BYTES
@@ -291,6 +291,20 @@ def test_quality_follows_the_settings_file(monkeypatch):
     apply_quality({"fast": "low", "normal": "high", "high": "max"})
     assert QUALITY[768] == "high"
     apply_quality(model_options().settings["quality"])
+
+
+def test_serving_turns_langfuse_off_even_with_keys_in_env(monkeypatch):
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-test")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-test")
+    monkeypatch.delenv("LANGFUSE_TRACING_ENABLED", raising=False)
+    keep_langfuse_off()
+    assert os.environ["LANGFUSE_TRACING_ENABLED"] == "false"
+
+
+def test_model_team_docker_keeps_langfuse_on(monkeypatch):
+    monkeypatch.setenv("LANGFUSE_TRACING_ENABLED", "true")
+    keep_langfuse_off()
+    assert os.environ["LANGFUSE_TRACING_ENABLED"] == "true"
 
 
 def make_price_table(api) -> bytes:
