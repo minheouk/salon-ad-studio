@@ -31,6 +31,8 @@ sequence.addEventListener("wheel", (event) => {
 }, { passive: false });
 const caption = document.querySelector("#publish-caption");
 const confirmSelection = document.querySelector("#confirm-export");
+const confirmWrapper = document.querySelector("#export-confirm");
+const confirmHint = document.querySelector("#export-confirm-hint");
 const selected = [];
 const copyStatus = document.querySelector("#preview-copy-status");
 const retryCopy = document.querySelector("#retry-copy");
@@ -127,8 +129,12 @@ function thumbnail(image) {
 
 // 이미지 선택 순번과 선택 장수를 표시하고 확인 버튼을 갱신합니다.
 function updateSelection() {
+  const hasNailTip = selected.some((index) => images[index].type === "nail_tip");
+  const needsNailTip = selected.length > 0 && !hasNailTip;
   document.querySelector("#export-count").textContent = `${selected.length}장 선택됨`;
-  confirmSelection.disabled = !selected.length || !(apiResults?.session_id || apiResults?.previewCopy);
+  confirmHint.hidden = !needsNailTip;
+  confirmWrapper.tabIndex = needsNailTip ? 0 : -1;
+  confirmSelection.disabled = !hasNailTip || !(apiResults?.session_id || apiResults?.previewCopy);
   for (const button of options.querySelectorAll("button")) {
     const order = selected.indexOf(Number(button.dataset.index));
     button.disabled = order === -1 && selected.length >= MAX_EXPORT_SELECTION;
