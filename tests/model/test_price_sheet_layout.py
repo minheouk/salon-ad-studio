@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src", "pipelines", "model"))
 
-from nailshot.price_sheet import EDGE, _badge_layout, _fit_badge, _fit_badges, _layout_split_x, price_sheet
+from nailshot.price_sheet import EDGE, _badge_layout, _fit_badge, _fit_badges, _layout_split_x, _set_geom, price_sheet
 from nailshot.sheet import drop_duplicate_sets
 
 W, H = 1000, 1250
@@ -136,3 +136,85 @@ def test_strip_tips_are_not_covered():
         area = np.asarray(canvas.crop((x, y, x + badge["w"], y + badge["h"])))
         tip_px = ((area[..., 0] > 150) & (area[..., 1] < 120)).mean()
         assert tip_px < 0.02, "배지 자리에 팁이 없어야 해요"
+
+
+def test_single_set_badge_goes_to_the_right_when_space_is_available():
+    """한 세트만 있는 사진은 오른쪽 바깥에 배치해요."""
+    st = make_set(0.25, 0.5, length=0.1)
+    img = Image.new("RGB", (W, H), (240, 240, 240))
+    badge = _fit_badge(ImageDraw.Draw(img), ["5.5"], W, H)
+    spots, pads = _badge_layout([st], W, H, badge, _layout_split_x([st]))
+    tip_right = max(t["x"] for t in st["tips"]) * W
+    assert pads == (0, 0)
+    assert spots[id(st)][0] > tip_right
+
+
+def test_single_column_badges_align_without_merging_separate_rows():
+    """세로 한 열 사진은 x를 맞추되, 충분히 떨어진 행은 분리해요."""
+    sets = [make_set(0.4, y, length=0.08) for y in (0.18, 0.5, 0.82)]
+    img = Image.new("RGB", (W, H), (240, 240, 240))
+    badge = _fit_badge(ImageDraw.Draw(img), ["5.5"], W, H)
+    spots, pads = _badge_layout(sets, W, H, badge, _layout_split_x(sets))
+    assert pads == (0, 0)
+    assert len({spots[id(st)][0] for st in sets}) == 1
+    ys = [spots[id(st)][1] for st in sets]
+    assert all(b - a > badge["h"] for a, b in zip(ys, ys[1:]))
+
+
+def test_malformed_tip_metadata_uses_safe_geometry_fallbacks():
+    """잘못된 좌표·길이가 섞여도 유효 팁을 사용해요."""
+    st = {
+        "tip_length": "not-a-number",
+        "tips": [None, {"x": "bad", "y": 0.5},
+                 {"x": 0.2, "y": 0.5},
+                 {"x": 0.3, "y": 0.5, "ex": "bad", "ey": 0.4}],
+    }
+    geom = _set_geom(st, W, H)
+    assert geom is not None
+    assert geom["cx"] == 0.25 * W
+    assert geom["cy"] == 0.5 * H
+    assert geom["L"] == 0.1 * H
+    assert np.isfinite([geom["left"], geom["right"], geom["L"]]).all()
+
+
+def test_tip_coordinate_slightly_over_one_is_clamped_and_not_covered():
+    """마지막 팁 x가 1.001이어도 버리지 않고 경계로 보정해 배지가 덮지 않아요."""
+    w, h = 523, 91
+    s1, s2 = strip_sets(w, h)
+    s2["tips"][-1]["x"] = 1.001
+    geom = _set_geom(s2, w, h)
+    assert geom["right"] > w, "경계 밖 팁도 배치 영역 계산에 포함돼야 해요"
+
+    img = Image.new("RGB", (w, h), (250, 250, 250))
+    d = ImageDraw.Draw(img)
+    for st in (s1, s2):
+        for tip in st["tips"]:
+            x = tip["x"] * w
+            d.ellipse((x - 18, 10, x + 18, 81), fill=(200, 60, 90))
+    badge = _fit_badge(ImageDraw.Draw(img), ["5.0", "7.5"], w, h)
+    canvas, spots = _fit_badges(img, [s1, s2], badge, _layout_split_x([s1, s2]))
+    assert canvas.size == (w, h)
+    for x, y, *_ in spots.values():
+        area = np.asarray(canvas.crop((x, y, x + badge["w"], y + badge["h"])))
+        tip_px = ((area[..., 0] > 150) & (area[..., 1] < 120)).mean()
+        assert tip_px < 0.02, f"배지 영역의 팁 픽셀 비율이 {tip_px:.2%}예요"
+
+
+def test_set_with_no_valid_tips_is_skipped_without_changing_image():
+    """인식 실패 세트는 배지를 놓지 않고 원본 크기와 픽셀을 유지해요."""
+    st = {"tips": [{"x": "bad", "y": 0.5}, {"y": 0.4}], "tip_length": None}
+    img = Image.new("RGB", (160, 240), (240, 240, 240))
+    out = price_sheet(img, [(st, "5.5")], layout_sets=[st])
+    assert out.size == img.size
+    assert np.array_equal(np.asarray(out), np.asarray(img))
+
+
+def test_extreme_aspect_ratio_keeps_badge_canvas_dimensions():
+    """아주 가로로 긴 작은 입력도 원래 캔버스 크기를 유지해요."""
+    w, h = 800, 48
+    st = {"tip_length": 0.75,
+          "tips": [{"x": x, "y": 0.5, "ex": x, "ey": 0.12, "bx": x, "by": 0.88}
+                   for x in (0.08, 0.2, 0.32, 0.44, 0.56, 0.68, 0.8, 0.92)]}
+    img = Image.new("RGB", (w, h), (225, 220, 215))
+    out = price_sheet(img, [(st, "125.0")], layout_sets=[st])
+    assert out.size == (w, h)
