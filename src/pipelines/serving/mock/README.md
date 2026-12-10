@@ -320,8 +320,8 @@ Retry-After: 60
 | 400 | `BROKEN_IMAGE` | `images` (`/edit`은 `image`) | 파일이 손상됨 (아래 참고) |
 | 400 | `RESOLUTION_TOO_LOW` | `images` (`/edit`은 `image`) | 짧은 변이 512px 미만 |
 | 400 | `RESOLUTION_TOO_HIGH` | `images` (`/edit`은 `image`) | 긴 변이 8192px 초과 |
-| 400 | `PRICE_TABLE_NOT_EDITABLE` | `commonPrompt` 또는 `imagePrompt` | 가격표의 매장 이름이나 가격을 바꿔 달라고 요청함 |
 | 400 | `INVALID_REQUEST_ID` | `requestId` | `/generate`·`/edit`의 `requestId`가 UUID 형식이 아님, 또는 `--require-request-id`로 켰는데 없음. 중지 요청 경로의 ID가 UUID가 아닐 때도 같음 |
+| 400 | `PRICE_TABLE_NOT_EDITABLE` | `commonPrompt` 또는 `imagePrompt` | 가격표의 매장 이름이나 가격을 바꿔 달라고 요청함 |
 | 413 | `BODY_TOO_LARGE` | `null` | 요청 전체가 한도를 넘음. `/generate`·`/edit` 11MB(사진 10MB + 텍스트 여유 1MB), `/copy` 131MB(13장 × 10MB + 1MB, 임시) |
 | 415 | `INVALID_FORM` | `null` | `Content-Type`이 `multipart/form-data`가 아님 |
 
