@@ -5,34 +5,25 @@
 
 ## 어떻게 나뉘나요
 
-`OpenAIModel`이 OpenAI 클라이언트를 만드는 한 곳(`src/pipelines/model/nailshot/openai_model.py`)에서 분기합니다.
+기록 코드는 모델팀 코드 `src/pipelines/model/nailshot/tracing.py`에 있고, `.env`에 Langfuse 키가 있으면 켜집니다.
+서빙 서버도 같은 `.env`를 읽기 때문에, 서빙은 모델을 불러오기 전에 `LANGFUSE_TRACING_ENABLED=false`로 기록을 끕니다(`src/pipelines/serving/api/model_loader.py`). 이 값이 이미 있으면 건드리지 않습니다.
 
-| 환경 | `langfuse` 패키지 | 결과 |
+| 환경 | `LANGFUSE_TRACING_ENABLED` | 결과 |
 |---|---|---|
-| 이 도커 이미지 (모델팀) | 설치됨 | 호출이 Langfuse에 기록됨 |
-| 서비스 · 서빙 (루트 `requirements.txt`) | 없음 | 기존 `openai` 그대로, 기록 안 됨 |
+| 이 도커 이미지 (모델팀) | `true` (Dockerfile에 넣어 둠) | 서빙 서버로 보낸 요청의 OpenAI 호출이 Langfuse에 기록됨 |
+| 서비스 · 서빙 (VM의 실제 서버) | 없음 → 서빙이 `false`로 정함 | 기록 안 됨 |
 
-`.env`에 Langfuse 키가 있어도 패키지가 없으면 기록되지 않습니다. 그래서 루트 `requirements.txt`에는 `langfuse`를 넣지 않습니다.
+**기록 범위 (팀 결정):** 모델 이름, 토큰, 걸린 시간, 비용, 오류만 남깁니다. 프롬프트, 사진, 답변 내용은 보내지 않고, 혹시 들어가도 `[기록 안 함]`으로 지웁니다. 실험 사진에 실제 매장 사진이 섞여 있기 때문입니다.
 
-**기록 범위 (팀 결정):** 모델 이름, 토큰, 걸린 시간, 오류만 남깁니다. 프롬프트, 사진, 답변 내용은 `[기록 안 함]`으로 지워서 보냅니다. 실험 사진에 실제 매장 사진이 섞여 있기 때문입니다.
-
-**기록되는 호출:**
-
-| 호출 | Langfuse 이름 | 기록 방식 |
-|---|---|---|
-| `responses.create` (luna 인식, 문구) | `OpenAI-generation` | `langfuse.openai`가 자동 기록 |
-| `images.edit` (장면 생성, 가이드, 자동 검수 다시 그리기, 결과 수정) | `OpenAI-image-edit` | Langfuse가 지원하지 않아 `OpenAIModel._edit_once`에서 직접 기록 |
-
-이미지 호출에는 모델, 입력/출력 토큰, 걸린 시간, 오류 메시지가 남습니다. 비용은 Langfuse가 모델 가격표로 계산합니다.
+기록되는 항목(`OpenAI-generation`, `OpenAI-image-edit`, 인스타 게시물 작성, 실행 1번당 trace)은 `tracing.py` 맨 위 설명을 봅니다.
 
 ## 폴더 구성
 
 ```
 experiments/model-langfuse-docker/
-├─ Dockerfile                    ← 라이브러리만 담은 이미지 (코드는 실행할 때 마운트)
+├─ Dockerfile                    ← 라이브러리만 담은 이미지 (코드는 실행할 때 마운트), 기록 켜짐
 ├─ Dockerfile.dockerignore       ← 빌드할 때 requirements 두 개만 보냄 (.env, data/ 제외)
-├─ requirements.txt              ← 루트 requirements.txt + langfuse==4.18.0
-└─ openai_model_langfuse.patch   ← openai_model.py 분기 코드 (모델팀이 적용)
+└─ requirements.txt              ← 루트 requirements.txt + langfuse==4.18.0
 ```
 
 ## 1. 준비
@@ -44,10 +35,6 @@ experiments/model-langfuse-docker/
    LANGFUSE_PUBLIC_KEY=pk-lf-...
    LANGFUSE_SECRET_KEY=sk-lf-...
    LANGFUSE_BASE_URL=https://us.cloud.langfuse.com
-   ```
-3. 분기 코드가 들어갔는지 확인합니다. `openai_model.py`에 `_openai_client`가 없으면 아직 적용 전입니다.
-   ```powershell
-   git apply experiments/model-langfuse-docker/openai_model_langfuse.patch
    ```
 
 ## 2. 이미지 만들기 (처음 한 번, requirements가 바뀌면 다시)

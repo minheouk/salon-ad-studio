@@ -4,9 +4,11 @@
 #   docker build -f experiments/model-langfuse-docker/Dockerfile -t salon-model-lf .
 FROM python:3.10-slim
 
+# LANGFUSE_TRACING_ENABLED=true: 서빙 서버는 이 값이 없으면 Langfuse 기록을 끕니다 (model_loader.keep_langfuse_off).
 ENV PYTHONUNBUFFERED=1 \
     PYTHONIOENCODING=utf-8 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    LANGFUSE_TRACING_ENABLED=true
 
 # 가격표 한글 매장명용 폰트
 RUN apt-get update \
