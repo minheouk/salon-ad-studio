@@ -23,8 +23,9 @@ def _tips(st):
             x, y = float(tip["x"]), float(tip["y"])
         except (TypeError, ValueError):
             continue
-        if math.isfinite(x) and math.isfinite(y) and 0 <= x <= 1 and 0 <= y <= 1:
-            valid.append(tip)
+        if math.isfinite(x) and math.isfinite(y):
+            # 세트 좌표는 사진 비율이다. 경계 밖의 좌표도 버리지 않고 사진 안으로 보정한다.
+            valid.append(dict(tip, x=max(0.0, min(1.0, x)), y=max(0.0, min(1.0, y))))
     return valid
 
 
@@ -264,15 +265,8 @@ def _set_geom(st, W, H):
     # 안쪽으로 잡힐 수 있으므로, 비정상 값만 0.02~1.0 범위로 제한한다.
     L = _tip_length(st) * H
     xs, _ys = _tip_extent(ts, W, H)
-    widths = []
-    for tip in ts:
-        try:
-            width_ratio = float(tip.get("w") or 0)
-        except (AttributeError, TypeError, ValueError):
-            continue
-        if math.isfinite(width_ratio) and 0 < width_ratio <= 1:
-            widths.append(width_ratio * W / 2)
-    half = max(0.22 * L, max(widths, default=0)) + max(EDGE, 4)
+    # 팁 폭 w는 현재 세트 인식 결과에 포함되지 않으므로 tip_length로 경계를 추정한다.
+    half = 0.22 * L + 4
     return {"cx": sum(float(t["x"]) for t in ts) / len(ts) * W, "cy": sum(float(t["y"]) for t in ts) / len(ts) * H,
             "left": min(xs) - half, "right": max(xs) + half, "L": L}
 
