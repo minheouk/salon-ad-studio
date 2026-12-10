@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="네일 사진 한 장으로 이달의 아트부터 인스타그램 게시까지 준비하세요.">
+  <title>원컷 네일 | 사진 1장이면 끝</title>
+  <link rel="stylesheet" href="./styles.css?v=compact-menu">
+  <link rel="stylesheet" href="./landing.css?v=gallery-price-background">
+  <script src="./hero-motion.js?v=hero-motion-reset" type="module"></script>
+  <script src="./app.js?v=timeout-cancel" type="module"></script>
+  <script src="./landing-gallery.js?v=hover-pause" type="module"></script>
+</head>
+<body class="landing-page">
+  <div class="first-screen">
+    <header class="site-header">
+      <a class="brand brand-wordmark" href="./" aria-label="원컷 네일 홈">onecut</a>
+      <button class="compact-menu-toggle" type="button" aria-expanded="false" aria-controls="landing-account" aria-label="메뉴">
+        <span aria-hidden="true"></span>
+      </button>
+      <nav id="landing-account" aria-label="메뉴">
+        <button class="button button-outline" type="button" data-guest data-auth="로그인">로그인</button>
+        <a class="button button-outline" href="./mypage.html" data-account hidden>마이페이지</a>
+        <button class="button button-outline" type="button" data-account data-logout hidden>로그아웃</button>
+        <a class="button button-primary button-brand" href="./create.html" data-auth-create>광고 만들기</a>
+        <p class="auth-status" data-logout-status role="status"></p>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <h1 id="hero-title">사진 <span class="brand-title-accent">1장</span>이면 끝</h1>
+          <p class="hero-sub">이달의 아트부터 인스타그램 게시까지.</p>
+          <p class="hero-desc">네일 사진 한 장으로 가격표와 게시글을 만들어 보세요.</p>
+          <a class="button button-primary button-brand" href="./create.html" data-auth-create>
+            광고 만들기 <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+
+        <!-- 서비스 흐름을 보여 주는 장식용 애니메이션입니다. 내용은 hero-motion.js가 채웁니다. -->
+        <div class="hero-stage" aria-hidden="true">
+          <div class="hero-tiles">
+            <figure class="hero-tile tile-a"><picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture><span class="tile-label"></span></figure>
+            <figure class="hero-tile tile-b"><picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture></figure>
+            <figure class="hero-tile tile-c"><picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture></figure>
+            <figure class="hero-tile tile-d"><picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture></figure>
+          </div>
+
+          <div class="hero-card-slot">
+            <div class="flow-card" data-state="idle">
+              <div class="flow-drop">
+                <svg class="flow-upload" viewBox="0 0 24 24"><path d="M12 16V4m-4 4 4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+                <span class="flow-hint">이달의 아트를 끌어다 놓으세요</span>
+                <picture class="flow-thumb"><source type="image/webp"><img alt="" width="1080" height="1350"></picture>
+                <span class="flow-chip"></span>
+              </div>
+              <div class="flow-prompt">
+                <p><span class="flow-prompt-text"></span><i class="flow-caret"></i></p>
+                <span class="flow-generate">생성</span>
+              </div>
+              <div class="flow-status">
+                <span class="flow-loading">광고 사진 만드는 중…<i></i></span>
+                <span class="flow-badge">✓ 광고 4장 완성</span>
+                <span class="flow-publish">인스타그램에 게시</span>
+              </div>
+            </div>
+
+            <div class="post-card">
+              <div class="post-head">
+                <span class="post-avatar"><span>원</span></span>
+                <div class="post-user"><p><b>onecut_nail_demo</b> <span>· 방금</span></p><small>원컷 네일 데모샵</small></div>
+                <svg class="post-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+              </div>
+              <div class="post-photo">
+                <div class="post-track">
+                  <picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture>
+                  <picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture>
+                  <picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture>
+                  <picture><source type="image/webp"><img alt="" width="1080" height="1350"></picture>
+                </div>
+                <span class="post-next"><svg viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></svg></span>
+              </div>
+              <div class="post-dots"><i></i><i></i><i></i><i></i></div>
+              <div class="post-actions">
+                <span class="post-like">
+                  <svg viewBox="0 0 24 24"><path d="M16.8 3.6c-2 0-3.7 1.1-4.8 2.8-1.1-1.7-2.8-2.8-4.8-2.8C4.3 3.6 2 6 2 9c0 5.4 7.2 10.3 10 11.6 2.8-1.3 10-6.2 10-11.6 0-3-2.3-5.4-5.2-5.4Z"/></svg>
+                  <b class="post-like-count">0</b>
+                  <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+                </span>
+                <span><svg viewBox="0 0 24 24"><path d="M20.7 16.5A9.3 9.3 0 1 0 17.3 20l4.2 1.4-.8-4.9Z"/></svg><b>12</b></span>
+                <span><svg viewBox="0 0 24 24"><path d="M21.5 2.8 9.6 10.4M21.5 2.8 14.7 21.2l-5.1-10.8L2.5 5.6l19-2.8Z"/></svg><b>21</b></span>
+                <svg class="post-save" viewBox="0 0 24 24"><path d="M19.5 21 12 14.3 4.5 21V3h15v18Z"/></svg>
+              </div>
+              <div class="post-text">
+                <p class="post-caption"><b>onecut_nail_demo</b> <span class="post-caption-text"></span></p>
+                <p class="post-more-text">더 보기</p>
+              </div>
+              <span class="post-done">✓ 게시 완료</span>
+            </div>
+          </div>
+
+          <div class="hero-cursor">
+            <picture class="hero-cursor-chart"><source type="image/webp"><img alt="" width="1080" height="1350"></picture>
+            <svg class="hero-cursor-arrow" viewBox="0 0 24 24"><path d="M2.5 1.5v18.2l4.6-4.4 3 6.9 3-1.3-2.9-6.8h6.4L2.5 1.5Z"/></svg>
+          </div>
+        </div>
+      </section>
+
+      <section class="landing-section landing-tinted" aria-labelledby="problem-title">
+        <div class="landing-inner">
+          <h2 id="problem-title">이달의 아트, <span class="brand-title-accent">아직도 따로 준비하세요?</span></h2>
+          <ol class="landing-cards landing-process landing-problems" role="list">
+            <li>
+              <span class="landing-step" aria-hidden="true">1</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.3"/><path d="m4 17 5-4 3 2 4-5 4 4"/></svg>
+              <h3>사진 고르기</h3>
+              <p>어떤 디자인을 올릴지 고르고 사진을 한 장씩 정리해요.</p>
+            </li>
+            <li>
+              <span class="landing-step" aria-hidden="true">2</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L20 8a2.8 2.8 0 0 0-4-4L4 16Zm10-10 4 4"/></svg>
+              <h3>가격표와 글 만들기</h3>
+              <p>세트별 가격을 정리하고 소개 문구와 해시태그를 써요.</p>
+            </li>
+            <li>
+              <span class="landing-step" aria-hidden="true">3</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2m-3 6h7m-3-3 3 3-3 3"/><path d="m4 15 4-4 3 3"/></svg>
+              <h3>인스타그램에 올리기</h3>
+              <p>사진과 문구를 다시 모아 게시물 순서에 맞춰 올려요.</p>
+            </li>
+          </ol>
+          <p class="landing-problem-note">손님 응대하기도 바쁜데, 인스타에 올릴 게시물은 언제 만들어요?</p>
+        </div>
+      </section>
+
+      <section class="landing-section" aria-labelledby="steps-title">
+        <div class="landing-inner">
+          <h2 id="steps-title">사진 <span class="brand-title-accent">1장</span>만 올리세요</h2>
+          <p class="landing-section-intro">한 번의 업로드로 가격표부터 인스타그램 게시까지 이어집니다.</p>
+          <ol class="landing-cards landing-process landing-steps" role="list">
+            <li>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V4m-4 4 4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+              <span class="landing-step" aria-hidden="true">STEP 01</span>
+              <h3>사진 첨부</h3>
+            </li>
+            <li>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Zm7 13v4m-2-2h4"/></svg>
+              <span class="landing-step" aria-hidden="true">STEP 02</span>
+              <h3>이미지 생성</h3>
+            </li>
+            <li>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7h.01"/></svg>
+              <span class="landing-step" aria-hidden="true">STEP 03</span>
+              <h3>인스타그램 게시</h3>
+            </li>
+          </ol>
+          <a class="button button-primary button-brand" href="./create.html" data-auth-create>광고 만들기 <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+
+      <section class="landing-section landing-tinted" aria-labelledby="benefits-title">
+        <div class="landing-inner">
+          <h2 id="benefits-title">원컷 네일을 사용하면 <span class="brand-title-accent">이렇게 달라집니다</span></h2>
+          <div class="landing-cards landing-benefits">
+            <article>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 1.5"/></svg>
+              <h3>관리시간 ↓</h3>
+              <p>사진과 가격표를 한 곳에서 준비해요.</p>
+            </article>
+            <article>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10V7h14l-3-3m3 3-3 3m5 4v3H6l3-3m-3 3 3 3"/></svg>
+              <h3>반복업무 ↓</h3>
+              <p>디자인마다 가격과 문구를 따로 정리하는 일을 줄여요.</p>
+            </article>
+            <article>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 17 6-6 4 4 6-8m-5 0h5v5"/></svg>
+              <h3>SNS 노출 ↑</h3>
+              <p>이달의 아트를 꾸준히 소개하기 쉬워져요.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="gallery landing-section" aria-labelledby="gallery-title">
+        <div class="gallery-inner">
+          <h2 id="gallery-title">원컷 네일로 만든 <span class="brand-title-accent">이달의 아트</span></h2>
+          <p>사진 한 장에서 생성되는 가격표와 네일팁 이미지입니다.</p>
+          <div class="landing-gallery-groups">
+            <div class="landing-gallery-card" role="group" aria-label="이달의 아트 예시 1">
+              <div class="gallery-grid landing-gallery-slides" id="gallery-slides-1" tabindex="0" aria-label="가격표와 네일팁 이미지 슬라이드">
+                <figure>
+                  <picture>
+                    <source srcset="./assets/gallery/set-01/price-table.webp" type="image/webp">
+                    <img src="./assets/gallery/set-01/price-table.jpg" alt="네일 디자인 네 세트와 가격이 적힌 가격표" width="751" height="1000" loading="lazy">
+                  </picture>
+                  <figcaption>가격표</figcaption>
+                </figure>
+                <figure>
+                  <picture>
+                    <source srcset="./assets/gallery/set-01/nail-tip-1.webp" type="image/webp">
+                    <img src="./assets/gallery/set-01/nail-tip-1.jpg" alt="라떼 잔을 든 손의 아이보리 마블 네일" width="800" height="1000" loading="lazy">
+                  </picture>
+                  <figcaption>네일팁 이미지 1</figcaption>
+                </figure>
+                <figure>
+                  <picture>
+                    <source srcset="./assets/gallery/set-01/nail-tip-2.webp" type="image/webp">
+                    <img src="./assets/gallery/set-01/nail-tip-2.jpg" alt="라임 잔을 든 손의 데이지 네일" width="800" height="1000" loading="lazy">
+                  </picture>
+                  <figcaption>네일팁 이미지 2</figcaption>
+                </figure>
+                <figure>
+                  <picture>
+                    <source srcset="./assets/gallery/set-01/nail-tip-3.webp" type="image/webp">
+                    <img src="./assets/gallery/set-01/nail-tip-3.jpg" alt="파란 잔을 든 손의 별빛 네일" width="800" height="1000" loading="lazy">
+                  </picture>
+                  <figcaption>네일팁 이미지 3</figcaption>
+                </figure>
+                <figure>
+                  <picture>
+                    <source srcset="./assets/gallery/set-01/nail-tip-4.webp" type="image/webp">
+                    <img src="./assets/gallery/set-01/nail-tip-4.jpg" alt="오렌지 잔을 든 손의 코랄 그라데이션 네일" width="800" height="1000" loading="lazy">
+                  </picture>
+                  <figcaption>네일팁 이미지 4</figcaption>
+                </figure>
+              </div>
+              <div class="landing-gallery-controls">
+                <button type="button" data-gallery-step="-1" aria-label="이전 이미지" aria-controls="gallery-slides-1">←</button>
+                <button type="button" data-gallery-step="1" aria-label="다음 이미지" aria-controls="gallery-slides-1">→</button>
+              </div>
+            </div>
+            <div class="landing-gallery-card" role="group" aria-label="이달의 아트 예시 2">
+              <div class="gallery-grid landing-gallery-slides" id="gallery-slides-2" tabindex="0" aria-label="가격표와 네일팁 이미지 슬라이드">
+                <figure>
+                  <picture class="landing-gallery-price">
+                    <source srcset="./assets/gallery/set-02/price-table.webp" type="image/webp">
+                    <img src="./assets/gallery/set-02/price-table.jpg" alt="레드, 로즈, 네이비 네일 세트의 가격표" width="800" height="695" loading="lazy">
+                  </picture>
+                  <figcaption>가격표</figcaption>
+                </figure>
+                <figure>
+                  <picture>
+                    <source srcset="./assets/gallery/set-02/nail-tip-1.webp" type="image/webp">
+                    <img src="./assets/gallery/set-02/nail-tip-1.jpg" alt="와인잔과 레드 네일" width="678" height="847" loading="lazy">
+                  </picture>
+                  <figcaption>네일팁 이미지 1</figcaption>
+                </figure>
+                <figure>
+                  <picture>
+                    <source srcset="./assets/gallery/set-02/nail-tip-2.webp" type="image/webp">
+                    <img src="./assets/gallery/set-02/nail-tip-2.jpg" alt="와인잔과 로즈 네일" width="677" height="845" loading="lazy">
+                  </picture>
+                  <figcaption>네일팁 이미지 2</figcaption>
+                </figure>
+                <figure>
+                  <picture>
+                    <source srcset="./assets/gallery/set-02/nail-tip-3.webp" type="image/webp">
+                    <img src="./assets/gallery/set-02/nail-tip-3.jpg" alt="파란 칵테일 잔과 네이비 네일" width="678" height="850" loading="lazy">
+                  </picture>
+                  <figcaption>네일팁 이미지 3</figcaption>
+                </figure>
+              </div>
+              <div class="landing-gallery-controls">
+                <button type="button" data-gallery-step="-1" aria-label="이전 이미지" aria-controls="gallery-slides-2">←</button>
+                <button type="button" data-gallery-step="1" aria-label="다음 이미지" aria-controls="gallery-slides-2">→</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

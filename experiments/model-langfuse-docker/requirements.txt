@@ -1,0 +1,3 @@
+# 모델팀 도커 전용: 레포 공용 패키지 + 팀이 확인한 Langfuse 버전으로 고정
+-r ../../requirements.txt
+langfuse==4.18.0
