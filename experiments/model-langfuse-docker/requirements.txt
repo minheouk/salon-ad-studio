@@ -1,0 +1,4 @@
+# 모델팀 도커 전용: 레포 공용 패키지 + Langfuse
+# langfuse 는 이 이미지에만 설치합니다. 서비스 · 서빙 환경에는 넣지 않아야 기록이 꺼집니다.
+-r ../../requirements.txt
+langfuse==4.18.0

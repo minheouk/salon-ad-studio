@@ -1,0 +1,4 @@
+# 빌드에는 requirements 두 개만 필요합니다. 나머지(.env, data/, .venv 등)는 보내지 않습니다.
+*
+!requirements.txt
+!experiments/model-langfuse-docker/requirements.txt
