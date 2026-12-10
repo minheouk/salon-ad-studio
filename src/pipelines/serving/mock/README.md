@@ -194,7 +194,7 @@ curl -X POST http://127.0.0.1:8004/edit \
 ## 광고 문구 생성: `POST /copy`
 
 API 명세의 AI-03입니다. **게시 미리보기에서** 웹 백엔드가 부릅니다.
-원본 사진이 아니라, 사용자가 **실제로 게시할 최종 이미지 파일과 매장 정보만** 한 요청에 담아 보냅니다. **프롬프트는 보내지 않습니다.**
+원본 사진이 아니라, 사용자가 **게시용으로 선택한 이미지 중 네일팁 이미지와 매장 정보만** 한 요청에 담아 보냅니다. 가격표는 `/copy`의 입력이 아니어서 웹 백엔드가 요청 단계에서 뺍니다. **프롬프트는 보내지 않습니다.**
 
 ```sh
 curl -X POST http://127.0.0.1:8004/copy \
@@ -203,17 +203,17 @@ curl -X POST http://127.0.0.1:8004/copy \
   -F "businessHours=화~일 11:00–20:00 / 월 휴무" \
   -F "booking=https://example.com/reserve" \
   -F "images=@nail-02.png;type=image/png" \
-  -F "images=@price-table.png;type=image/png"
+  -F "images=@nail-05.png;type=image/png"
 ```
 
 | 필드 | 규칙 |
 |---|---|
-| `images` | 게시할 최종 이미지, 게시 순서대로 1~13장 (임시). 같은 `images` 이름을 반복합니다. 장마다 PNG 또는 JPG, 10MB 이하 |
+| `images` | 게시용으로 선택한 이미지 중 네일팁 이미지를 게시 순서대로 1~12장 (임시). 가격표는 넣지 않습니다. 같은 `images` 이름을 반복합니다. 장마다 PNG 또는 JPG, 10MB 이하 |
 | `shop`, `instagramId`, `businessHours`, `booking` | 채팅에 저장된 매장 정보. 게시글 본문(`caption`)에 모두 들어갑니다. 형식 검사는 웹 백엔드가 합니다 |
 
 - `prompt`와 `editPrompts`는 받지 않습니다. 보내도 검사하지 않고 무시합니다. 웹 백엔드(`feat/service-web-app`)의 요청에 맞춘 것입니다.
 - 캡션에는 가격을 넣지 않습니다.
-- 요청 전체 한도는 13장 × 10MB + 1MB(텍스트 여유)입니다. 장수·용량과 함께 임시 값입니다.
+- 요청 전체 한도는 12장 × 10MB + 1MB(텍스트 여유)입니다. 장수·용량과 함께 임시 값입니다.
 
 정상 응답 (`200`). 다운로드할 파일이 없어서 문구를 응답에 바로 담습니다.
 
@@ -225,7 +225,7 @@ curl -X POST http://127.0.0.1:8004/copy \
 }
 ```
 
-오류 응답 형식은 `POST /generate`와 같습니다. 이미지 장수가 1~13장이 아니면 `400 PHOTO_COUNT`(`field`: `images`)입니다.
+오류 응답 형식은 `POST /generate`와 같습니다. 이미지 장수가 1~12장이 아니면 `400 PHOTO_COUNT`(`field`: `images`)입니다.
 
 ## 타임아웃 자동 중지: `POST /requests/{requestId}/cancel`
 
@@ -314,7 +314,7 @@ Retry-After: 60
 |---|---|---|---|
 | 400 | `EMPTY_PROMPT` | `prompt`, `commonPrompt`, `imagePrompt` | 앞뒤 공백을 빼면 비어 있음. `/edit`은 두 프롬프트가 모두 없을 때도 |
 | 400 | `PROMPT_TOO_LONG` | `prompt`, `commonPrompt`, `imagePrompt` | 요청 내용이 200자를 넘음 |
-| 400 | `PHOTO_COUNT` | `images` (`/edit`은 `image`) | `/generate`·`/edit`: 이미지가 1장이 아님 / `/copy`: 이미지가 1~13장이 아님 |
+| 400 | `PHOTO_COUNT` | `images` (`/edit`은 `image`) | `/generate`·`/edit`: 이미지가 1장이 아님 / `/copy`: 이미지가 1~12장이 아님 |
 | 400 | `UNSUPPORTED_FORMAT` | `images` (`/edit`은 `image`) | 파일 내용이 PNG·JPG가 아님 |
 | 400 | `FILE_TOO_LARGE` | `images` (`/edit`은 `image`) | 사진 한 장이 10MB를 넘음 |
 | 400 | `BROKEN_IMAGE` | `images` (`/edit`은 `image`) | 파일이 손상됨 (아래 참고) |
@@ -322,7 +322,7 @@ Retry-After: 60
 | 400 | `RESOLUTION_TOO_HIGH` | `images` (`/edit`은 `image`) | 긴 변이 8192px 초과 |
 | 400 | `INVALID_REQUEST_ID` | `requestId` | `/generate`·`/edit`의 `requestId`가 UUID 형식이 아님, 또는 `--require-request-id`로 켰는데 없음. 중지 요청 경로의 ID가 UUID가 아닐 때도 같음 |
 | 400 | `PRICE_TABLE_NOT_EDITABLE` | `commonPrompt` 또는 `imagePrompt` | 가격표의 매장 이름이나 가격을 바꿔 달라고 요청함 |
-| 413 | `BODY_TOO_LARGE` | `null` | 요청 전체가 한도를 넘음. `/generate`·`/edit` 11MB(사진 10MB + 텍스트 여유 1MB), `/copy` 131MB(13장 × 10MB + 1MB, 임시) |
+| 413 | `BODY_TOO_LARGE` | `null` | 요청 전체가 한도를 넘음. `/generate`·`/edit` 11MB(사진 10MB + 텍스트 여유 1MB), `/copy` 121MB(12장 × 10MB + 1MB, 임시) |
 | 415 | `INVALID_FORM` | `null` | `Content-Type`이 `multipart/form-data`가 아님 |
 
 여러 장 중 하나가 문제면 `message`에 몇 번째 사진인지 적어 줍니다. 예: `2번째 사진 파일이 손상되었습니다.`
@@ -355,7 +355,7 @@ Retry-After: 60
 ## 정해지지 않은 것
 
 - **요청 전체 최대 용량**: `/generate`는 사진 1장 10MB를 기준으로 임시로 정했습니다.
-- **`/copy` 요청 형식**: 이미지 필드 이름(`images`), 최대 장수(13장), 장당·전체 용량, 전송 형식(`multipart/form-data`)은 모두 임시입니다. 최종 작업 후 서비스팀과 맞춥니다.
+- **`/copy` 요청 형식**: 이미지 필드 이름(`images`), 최대 장수(12장), 장당·전체 용량, 전송 형식(`multipart/form-data`)은 모두 임시입니다. 최종 작업 후 서비스팀과 맞춥니다.
 - **결과 이미지 ID**: `results[]`에 넣을 이미지 ID의 필드 이름과 형식은 아직 정해지지 않아 목업에 넣지 않았습니다.
 - **네일 팁 이미지 수**: 실제 모델이 몇 장(최대 12장)을 만들지 정해지면 맞춥니다. 목업은 항상 12장입니다.
 - **대기 가능한 요청 수**: 생성(처리 중 1개, 대기 없음)과 수정·문구(줄마다 처리 중 1개, 대기 2개), `Retry-After`(60초·10초)는 임시로 정한 값입니다.
