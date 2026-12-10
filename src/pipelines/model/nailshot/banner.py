@@ -38,7 +38,6 @@ from nailshot.sheet import (
     orient_set,
     rotate_keep,
     set_crop,
-    set_tip_votes,
     sets_reading_order,
     sheet_turn,
     straighten_sheet,
@@ -133,7 +132,7 @@ class BannerJob:
         self.model = model
         # req: items, desc, prices, level, effort, length, shape, split, user_dir
         #      (+ 있으면) names, price_rules, expected_sets, brand, repeat_price_for_all,
-        #      partial_preview (False = 중간 그림 안 만듦, 기본 True)
+        #      partial_preview (True = 중간 그림도 만듦, 기본 False)
         self.req = req
         self.req.setdefault("names", [])
         self.req["user_dir"] = req_user_dir(self.req)
@@ -310,9 +309,9 @@ class BannerJob:
         hand = self.pick_scene(i, an)
         handimg = ImageOps.exif_transpose(Image.open(scene_path(hand["id"]))).convert("RGB")
         self.stage(i, "applying", "장면 사진에 네일 입히고 음료 색 · 배경 바꾸는 중...")
-        # 중간 그림(미리보기): 요청의 partial_preview 가 False 면 만들지 않아요 (기본 True). 끄면 시간 · 출력 토큰을 아껴요
+        # 중간 그림(미리보기): 기본은 만들지 않아요 (시간 · 출력 토큰 절약, 완성 사진은 같아요). 요청의 partial_preview 가 True 일 때만 만들어요
         on_partial = (lambda im, k: self.put("item_partial", S.BannerPartialEvent(
-            item=i, phase="banner", index=k, image=data_url(im, 70, half=True)))) if r.get("partial_preview", True) else None
+            item=i, phase="banner", index=k, image=data_url(im, 70, half=True)))) if r.get("partial_preview", False) else None
         img, ms, info = self.model.generate_scene(
             handimg, ref, desc=r["desc"], size=r["level"], scene_id=hand["id"], analysis=an,
             on_partial=on_partial,
@@ -478,27 +477,17 @@ class BannerJob:
         return out, info, dropped
 
     # ------------------------------------------------------------------ 세트마다 손톱 끝 위/아래
-    def photo_up(self, out, info, datas):
+    def photo_up(self, info):
         """손톱 끝 위/아래는 업로드 사진 1장마다 한 번만 정해요 -> {사진 번호: 위인지}
-        같은 사진의 세트는 모두 똑같이 (아래면 전부 상하 거울 뒤집기). 세트마다 따로 뒤집지 않아요"""
+        같은 사진의 세트는 모두 똑같이 (아래면 전부 상하 거울 뒤집기). 세트마다 따로 뒤집지 않아요
+        방향은 요청의 user_dir 대로 정해요: 위 = 그대로, 아래 = 세트마다 상하 거울 뒤집기 (luna 판단은 쓰지 않아요)"""
         user_dir = self.req["user_dir"]
         result = {}
         for n in {src for src, _ in info}:
-            if user_dir:       # 정한 방향대로: 위 = 그대로, 아래 = 세트마다 상하 거울 뒤집기 (luna 판단은 쓰지 않아요)
-                result[n] = user_dir == "up"
-                print(f"  [손톱 끝 방향] {n + 1}번 사진: 사용자 지정 {TIP_DIR_KO[user_dir]} -> "
-                      + ("그대로" if result[n] else "모든 세트를 상하 거울 뒤집기")
-                      + " -> 왼쪽부터 엄지 · 검지 · 중지 · 약지 · 새끼 (캐릭터 · 디자인 방향도 이 방향 그대로)")
-                continue
-            up_v = dn_v = 0
-            for k, w in enumerate(out):
-                if info[k][0] == n and isinstance(w[2], dict):
-                    u, d_ = set_tip_votes(w[2], datas[k])
-                    up_v += u
-                    dn_v += d_
-            result[n] = up_v >= dn_v
-            print(f"  [손톱 끝 방향] {n + 1}번 사진: 위 {up_v}표 / 아래 {dn_v}표 -> "
-                  + ("그대로" if result[n] else "모든 세트를 똑같이 상하 거울 뒤집기"))
+            result[n] = user_dir == "up"
+            print(f"  [손톱 끝 방향] {n + 1}번 사진: 사용자 지정 {TIP_DIR_KO[user_dir]} -> "
+                  + ("그대로" if result[n] else "모든 세트를 상하 거울 뒤집기")
+                  + " -> 왼쪽부터 엄지 · 검지 · 중지 · 약지 · 새끼 (캐릭터 · 디자인 방향도 이 방향 그대로)")
         return result
 
     def orient_one(self, k, w, data, up):
@@ -521,9 +510,7 @@ class BannerJob:
             print(f"  [세트 확인] {k + 1}번 세트: {h2.get('shape')} / {h2.get('length')}"
                   + (f" (표본 {h2.get('ref_pick')}번 {h2['ref_name']} · 팁 자르기는 luna 가 본 "
                      f"{h2.get('luna_shape')} / {h2.get('luna_length')})" if h2.get("ref_name") else "")
-                  + f" · 팁 {len(data['tips'])}개 · 기준 {int(data.get('reference') or 0)}번"
-                  + ("" if self.req["user_dir"] else f"  (luna 가 본 손톱 끝: {'위' if data.get('free_edge_at_top') else '아래'}"
-                                                     f" - {data.get('note_ko', '')})"))
+                  + f" · 팁 {len(data['tips'])}개 · 기준 {int(data.get('reference') or 0)}번")
         if h2.get("set_flipped"):                # 모델에 보여 줄 세트 사진은 팁마다 좌우도 되돌려요 (팁 사진과 같은 모습)
             try:
                 h2["set_view"] = unmirror_set_photo(cr2, h2)
@@ -547,7 +534,7 @@ class BannerJob:
                 run_unbind()
         with ThreadPoolExecutor(max_workers=4) as ex:      # ① 세트마다 luna 확인 (아직 뒤집지 않아요)
             datas = list(ex.map(inspect_one, range(len(out)), out))
-        up = self.photo_up(out, info, datas)               # ② 사진마다 위/아래
+        up = self.photo_up(info)              # ② 사진마다 위/아래
         for k, w in enumerate(out):                        # ③ 사진 방향대로 세트마다 같은 처리
             if isinstance(w[2], dict):
                 out[k] = self.orient_one(k, w, datas[k], up[info[k][0]])

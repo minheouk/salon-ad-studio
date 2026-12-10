@@ -598,16 +598,6 @@ def inspect_set_safe(cr, inspect=None):
     return dict(data, tips=tips) if len(tips) >= 2 else None
 
 
-def set_tip_votes(hints, data):
-    """세트 하나 -> 손톱 끝이 위라는 표 (위 표 수, 아래 표 수). luna 세트 확인이 있으면 그 판단(팁 개수만큼),
-    없으면 세트 찾기 때의 끝 · 뿌리 점."""
-    if data:
-        n = len(data["tips"])
-        return (n, 0) if data.get("free_edge_at_top") else (0, n)
-    vs = [e[1] - b[1] for e, b in zip(hints.get("ends") or [], hints.get("bases") or []) if e and b]
-    return sum(1 for v in vs if v < 0), sum(1 for v in vs if v > 0)
-
-
 def inspect_tips_ok(data):
     """luna 세트 확인의 팁 위치가 쓸 만한지: 팁 3개 이상 · 값이 0~1 안 · 팁 길이(가운데 값)가 사진 높이의 20% 이상."""
     ts = (data or {}).get("tips") or []
