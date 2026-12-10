@@ -89,12 +89,31 @@ def test_copy_uses_latest_shop_and_selected_order(handler):
         "draft": json.dumps({"submittedFields": {**SHOP, "shop": "최신", "prompt": "최초"}}),
         "fields": json.dumps(SHOP),
     })
-    handler.read_json = Mock(return_value={"session_id": "chat", "image_ids": ["b", "a"]})
-    handler.store.selected_images.return_value = {"a": b"first", "b": b"second"}
+    tips = [f"tip-{index}" for index in range(12)]
+    selected = [*tips[6:], "price", *tips[:6]]
+    handler.read_json = Mock(return_value={"session_id": "chat", "image_ids": selected})
+    handler.store.selected_images.return_value = {
+        "price": {"kind": "price_table", "content": b"price"},
+        **{tip: {"kind": "nail_tip", "content": tip.encode()} for tip in tips},
+    }
 
     handler.copy()
 
-    handler.model.copy.assert_called_once_with({**SHOP, "shop": "최신"}, [b"second", b"first"])
+    handler.model.copy.assert_called_once_with(
+        {**SHOP, "shop": "최신"}, [tip.encode() for tip in tips[6:] + tips[:6]],
+    )
+
+
+# 가격표만 선택하면 서빙을 호출하기 전에 네일팁 선택을 안내합니다.
+def test_copy_requires_nail_tip(handler):
+    handler.session = Mock()
+    handler.read_json = Mock(return_value={"session_id": "chat", "image_ids": ["price"]})
+    handler.store.selected_images.return_value = {"price": {"kind": "price_table", "content": b"price"}}
+
+    with pytest.raises(ApiError, match="네일팁"):
+        handler.copy()
+
+    handler.model.copy.assert_not_called()
 
 
 # 신규 채팅만 한도를 적용하고 기존 채팅의 소유권을 확인합니다.

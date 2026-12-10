@@ -119,3 +119,37 @@ def test_published_request_returns_previous_media_id():
 
     assert handler.publish_instagram() == {"media_id": "published"}
     handler.send_instagram_post.assert_not_called()
+
+
+# 실제 게시 경로에는 선택한 가격표와 네일팁 12장과 제출한 게시글 문구가 전달됩니다.
+@pytest.mark.parametrize("submitted", [
+    "문구\n\n#네일",
+    f"문구\n\n{web.INSTAGRAM_AI_NOTICE}#네일",
+    f"{web.INSTAGRAM_AI_NOTICE}\n\n문구\n\n#네일\n\n{web.INSTAGRAM_AI_NOTICE}",
+])
+def test_publish_passes_all_selected_images_and_caption(submitted):
+    handler = object.__new__(web.WebHandler)
+    handler.store = Mock()
+    handler.browser_owner = Mock(return_value="auth:test")
+    handler.session = Mock()
+    request_id = uuid4()
+    tips = [f"tip-{index}" for index in range(12)]
+    selected = [*tips[6:], "price", *tips[:6]]
+    caption = f"{web.INSTAGRAM_AI_NOTICE}\n\n문구\n\n#네일"
+    handler.read_json = Mock(return_value={
+        "request_id": str(request_id), "caption": f"  {submitted}  ", "session_id": "chat", "image_ids": selected,
+    })
+    handler.store.instagram_publication.return_value = None
+    account = {"config_id": "config", "expires": float("inf")}
+    handler.store.instagram_account.return_value = account
+    handler.store.selected_images.return_value = {
+        "price": {"kind": "price_table", "content": b"price"},
+        **{tip: {"kind": "nail_tip", "content": tip.encode()} for tip in tips},
+    }
+    handler.send_instagram_post = Mock(return_value={"media_id": "published"})
+
+    assert handler.publish_instagram() == {"media_id": "published"}
+    handler.send_instagram_post.assert_called_once_with(
+        "auth:test", request_id, account, [image_id.encode() for image_id in selected],
+        caption,
+    )

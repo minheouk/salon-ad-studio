@@ -579,6 +579,10 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 .selection-order { color: var(--muted); font-size: .8rem; }
 /* 게시 미리보기에서 이미지 순서와 이동 버튼을 배치합니다. */
 .publish-images { display: flex; gap: 8px; overflow-x: auto; padding: 0 0 4px; list-style: none; }
+#publish-caption-count { text-align: end; }
+#publish-caption-error { color: #a12143; }
+#publish-caption-error:empty { margin: 0; height: 0; }
+
 #publish-dialog :is(#publish-caption, .publish-images) {
   --publish-scroll-thumb: #a4a0a8;
   scrollbar-width: thin;
@@ -682,6 +686,36 @@ body:has(.auth-dialog[open]) { overflow: hidden; }
 .publish-section-heading > .button { margin-inline-start: auto; }
 #export-dialog .publish-section-heading { margin-bottom: 10px; }
 #export-count { margin-inline-start: auto; color: var(--muted); white-space: nowrap; }
+.export-confirm { position: relative; display: inline-flex; }
+.export-confirm > button:disabled { pointer-events: none; }
+.export-confirm-hint {
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: 0;
+  bottom: calc(100% + 8px);
+  width: max-content;
+  max-width: min(260px, 70vw);
+  padding: 8px 12px;
+  border: 1px solid #efb5b5;
+  border-radius: 8px;
+  background: #fff;
+  color: #b42318;
+  font-size: 0.875rem;
+  box-shadow: 0 3px 12px #23172b20;
+}
+.export-confirm-hint::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  inset-inline-end: 20px;
+  width: 8px;
+  height: 8px;
+  border: solid #efb5b5;
+  border-width: 0 1px 1px 0;
+  background: #fff;
+  transform: translateY(-4px) rotate(45deg);
+}
+.export-confirm:not(:hover):not(:focus-within) .export-confirm-hint { visibility: hidden; }
 
 /* 결과 카드와 내보내기, 게시 미리보기의 실제 이미지 크기를 맞춥니다. */
 .result-grid .image-placeholder img,

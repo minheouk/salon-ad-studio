@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>새 광고 만들기 | 원컷 네일</title>
-  <link rel="stylesheet" href="./styles.css?v=export-thumbnail-fit">
-  <script src="./create.js?v=timeout-cancel" type="module"></script>
+  <link rel="stylesheet" href="./styles.css?v=export-selection-tooltip">
+  <script src="./create.js?v=export-selection-tooltip" type="module"></script>
 </head>
 <body>
   <div class="create-layout ad-workspace">
@@ -208,7 +208,10 @@
     <div class="export-grid" id="export-options"></div>
     <div class="workflow-actions">
       <button class="button button-outline" id="cancel-export" type="button">취소</button>
-      <button class="button button-primary button-brand" id="confirm-export" type="button" disabled>선택 완료</button>
+      <div class="export-confirm" id="export-confirm" aria-describedby="export-confirm-hint">
+        <button class="button button-primary button-brand" id="confirm-export" type="button" disabled>선택 완료</button>
+        <span class="export-confirm-hint" id="export-confirm-hint" role="tooltip" hidden>네일팁 이미지를 한 장 이상 선택해 주세요.</span>
+      </div>
     </div>
   </dialog>
   <dialog class="auth-dialog workflow-dialog" id="publish-dialog" aria-labelledby="publish-title">
@@ -223,7 +226,9 @@
         <label for="publish-caption">게시글 문구 · 해시태그</label>
         <button class="button button-outline" id="retry-copy" type="button">문구 다시 생성</button>
       </div>
-      <textarea id="publish-caption" rows="5" placeholder="게시글 문구와 해시태그를 입력하세요"></textarea>
+      <textarea id="publish-caption" aria-describedby="publish-caption-count publish-caption-error" rows="5" placeholder="게시글 문구와 해시태그를 입력하세요"></textarea>
+      <p class="preview-note" id="publish-caption-count"></p>
+      <p id="publish-caption-error" role="status"></p>
       <p id="preview-copy-status" class="preview-note" role="status"></p>
     </div>
     <div class="workflow-actions">
