@@ -32,7 +32,6 @@ from .retention import run_retention
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 MIB = 1024 * 1024
 SHOP_FIELDS = ("shop", "instagramId", "businessHours", "booking")
-INSTAGRAM_AI_NOTICE = "이 게시글의 이미지는 AI로 생성되었으며, 실제 시술 결과와 다를 수 있습니다."
 INSTAGRAM_CAPTION_LIMIT = 2200
 FIELDS = (*SHOP_FIELDS, "prompt")
 AD_REQUEST_RETENTION = 1800
@@ -679,10 +678,9 @@ class WebHandler(SimpleHTTPRequestHandler):
         caption = data.get("caption")
         if not isinstance(caption, str) or not caption.strip():
             raise ApiError("INVALID_INPUT", "게시글 문구를 입력해 주세요.", field="caption")
-        caption = f"{caption.strip()}\n\n{INSTAGRAM_AI_NOTICE}"
+        caption = caption.strip()
         if len(caption) > INSTAGRAM_CAPTION_LIMIT:
-            limit = INSTAGRAM_CAPTION_LIMIT - len(INSTAGRAM_AI_NOTICE) - 2
-            raise ApiError("INVALID_INPUT", f"자동 고지를 포함할 수 있도록 게시글 문구를 {limit}자 이하로 줄여 주세요.",
+            raise ApiError("INVALID_INPUT", f"게시글 문구를 {INSTAGRAM_CAPTION_LIMIT:,}자 이하로 줄여 주세요.",
                            field="caption")
         try:
             request_id = UUID(str(data.get("request_id")))

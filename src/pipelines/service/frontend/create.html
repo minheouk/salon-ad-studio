@@ -226,7 +226,9 @@
         <label for="publish-caption">게시글 문구 · 해시태그</label>
         <button class="button button-outline" id="retry-copy" type="button">문구 다시 생성</button>
       </div>
-      <textarea id="publish-caption" rows="5" placeholder="게시글 문구와 해시태그를 입력하세요"></textarea>
+      <textarea id="publish-caption" aria-describedby="publish-caption-count publish-caption-error" rows="5" placeholder="게시글 문구와 해시태그를 입력하세요"></textarea>
+      <p class="preview-note" id="publish-caption-count"></p>
+      <p id="publish-caption-error" role="status"></p>
       <p id="preview-copy-status" class="preview-note" role="status"></p>
     </div>
     <div class="workflow-actions">

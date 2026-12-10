@@ -1,6 +1,10 @@
 import { createCaption, request } from "./api.js?v=timeout-cancel";
 
 const MAX_EXPORT_SELECTION = 13;
+const INSTAGRAM_AI_NOTICE = "이 게시글의 이미지는 AI로 생성되었으며, 실제 시술 결과와 다를 수 있습니다.";
+const CAPTION_LIMIT = 2200;
+// Python str.strip()과 같은 공백 집합을 사용합니다.
+const CAPTION_EDGE_SPACE = /^[\p{White_Space}\u001c-\u001f]+|[\p{White_Space}\u001c-\u001f]+$/gu;
 let images = [];
 
 const selection = document.querySelector("#export-dialog");
@@ -30,6 +34,8 @@ sequence.addEventListener("wheel", (event) => {
   sequence.scrollLeft += event.deltaY * unit;
 }, { passive: false });
 const caption = document.querySelector("#publish-caption");
+const captionCount = document.querySelector("#publish-caption-count");
+const captionError = document.querySelector("#publish-caption-error");
 const confirmSelection = document.querySelector("#confirm-export");
 const confirmWrapper = document.querySelector("#export-confirm");
 const confirmHint = document.querySelector("#export-confirm-hint");
@@ -62,6 +68,11 @@ function updateCaptionStatus() {
     : "";
 }
 
+// 서버와 동일하게 양끝 공백을 제거한 문구를 사용합니다.
+function trimmedCaption() {
+  return caption.value.replace(CAPTION_EDGE_SPACE, "");
+}
+
 // 문구 생성과 재시도 상태에 따라 편집창과 버튼을 갱신합니다.
 function updateCopyControls() {
   copyStatus.classList.toggle("is-loading", copyBusy);
@@ -69,7 +80,13 @@ function updateCopyControls() {
   sequence.inert = publishBusy;
   document.querySelector("#back-to-export").disabled = publishBusy;
   caption.readOnly = copyBusy || publishBusy;
-  publishButton.disabled = copyBusy || publishBusy || !caption.value.trim();
+  const length = Array.from(trimmedCaption()).length;
+  const overLimit = length > CAPTION_LIMIT;
+  const limitLabel = CAPTION_LIMIT.toLocaleString("ko-KR");
+  captionCount.textContent = `${length.toLocaleString("ko-KR")} / ${limitLabel}자`;
+  captionError.textContent = overLimit ? `게시글 문구를 ${limitLabel}자 이하로 줄여 주세요.` : "";
+  caption.setAttribute("aria-invalid", String(overLimit));
+  publishButton.disabled = copyBusy || publishBusy || !length || overLimit;
 }
 
 // 선택한 이미지로 게시글 문구를 생성하고 필요한 경우 초안에 저장합니다.
@@ -84,7 +101,7 @@ async function generateExampleCaption({ save = true } = {}) {
     if (!apiResults) throw new Error("입력 화면에서 이미지를 다시 생성해 주세요.");
     const response = apiResults.previewCopy ?? await createCaption(apiResults.session_id, imageIds);
     if (request !== copyRequest) return;
-    caption.value = [response.caption, response.hashtags].filter(Boolean).join("\n\n");
+    caption.value = [INSTAGRAM_AI_NOTICE, response.caption, response.hashtags].filter(Boolean).join("\n\n");
     captionSource = JSON.stringify(imageIds);
     updateCaptionStatus();
     if (save) notifyDraftChange();
@@ -289,13 +306,13 @@ document.querySelector("#back-to-export").addEventListener("click", () => {
 
 // 미리보기와 같은 이미지 버전·순서·문구를 한 게시 요청으로 보냅니다.
 publishButton.addEventListener("click", async () => {
-  if (publishBusy) return;
+  if (publishButton.disabled) return;
   if (apiResults?.previewCopy) {
     preview.close();
     success.showModal();
     return;
   }
-  const post = { session_id: apiResults?.session_id, image_ids: selectedImageIds(), caption: caption.value.trim() };
+  const post = { session_id: apiResults?.session_id, image_ids: selectedImageIds(), caption: trimmedCaption() };
   const snapshot = JSON.stringify(post);
   if (lastPublish?.snapshot !== snapshot) lastPublish = { snapshot, id: crypto.randomUUID() };
   publishBusy = true;
@@ -332,7 +349,7 @@ document.querySelector("#back-to-preview").addEventListener("click", () => {
 document.querySelector("#copy-caption").addEventListener("click", async () => {
   const status = document.querySelector("#copy-status");
   try {
-    await navigator.clipboard.writeText(caption.value);
+    await navigator.clipboard.writeText(document.querySelector("#failure-caption").textContent);
     status.textContent = "게시글 문구를 복사했습니다.";
   } catch {
     status.textContent = "문구를 복사하지 못했습니다. 아래 문구를 직접 선택해 복사해 주세요.";
