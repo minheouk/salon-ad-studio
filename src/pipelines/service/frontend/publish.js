@@ -73,6 +73,12 @@ function trimmedCaption() {
   return caption.value.replace(CAPTION_EDGE_SPACE, "");
 }
 
+// 게시와 실패 화면에 사용할 문구를 서버와 같은 방식으로 정리합니다.
+function captionWithNotice(value) {
+  const body = value.replaceAll(INSTAGRAM_AI_NOTICE, "").replace(CAPTION_EDGE_SPACE, "");
+  return body ? `${INSTAGRAM_AI_NOTICE}\n\n${body}` : INSTAGRAM_AI_NOTICE;
+}
+
 // 문구 생성과 재시도 상태에 따라 편집창과 버튼을 갱신합니다.
 function updateCopyControls() {
   copyStatus.classList.toggle("is-loading", copyBusy);
@@ -80,8 +86,9 @@ function updateCopyControls() {
   sequence.inert = publishBusy;
   document.querySelector("#back-to-export").disabled = publishBusy;
   caption.readOnly = copyBusy || publishBusy;
-  const length = Array.from(trimmedCaption()).length;
-  const overLimit = length > CAPTION_LIMIT;
+  const value = trimmedCaption();
+  const length = value ? Array.from(captionWithNotice(value)).length : 0;
+  const overLimit = Math.max(length, Array.from(value).length) > CAPTION_LIMIT;
   const limitLabel = CAPTION_LIMIT.toLocaleString("ko-KR");
   captionCount.textContent = `${length.toLocaleString("ko-KR")} / ${limitLabel}자`;
   captionError.textContent = overLimit ? `게시글 문구를 ${limitLabel}자 이하로 줄여 주세요.` : "";
@@ -101,7 +108,7 @@ async function generateExampleCaption({ save = true } = {}) {
     if (!apiResults) throw new Error("입력 화면에서 이미지를 다시 생성해 주세요.");
     const response = apiResults.previewCopy ?? await createCaption(apiResults.session_id, imageIds);
     if (request !== copyRequest) return;
-    caption.value = [INSTAGRAM_AI_NOTICE, response.caption, response.hashtags].filter(Boolean).join("\n\n");
+    caption.value = captionWithNotice([response.caption, response.hashtags].filter(Boolean).join("\n\n"));
     captionSource = JSON.stringify(imageIds);
     updateCaptionStatus();
     if (save) notifyDraftChange();
@@ -326,7 +333,7 @@ publishButton.addEventListener("click", async () => {
     preview.close();
     document.querySelector("#publish-error").textContent = error.message;
     document.querySelector("#publish-connect").hidden = !["INSTAGRAM_NOT_CONNECTED", "INSTAGRAM_RECONNECT"].includes(error.code);
-    document.querySelector("#failure-caption").textContent = post.caption;
+    document.querySelector("#failure-caption").textContent = captionWithNotice(post.caption);
     document.querySelector("#copy-status").textContent = "";
     document.querySelector("#failure-images").replaceChildren(...selected.map((index) => {
       const item = document.createElement("li");
