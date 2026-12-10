@@ -119,3 +119,31 @@ def test_published_request_returns_previous_media_id():
 
     assert handler.publish_instagram() == {"media_id": "published"}
     handler.send_instagram_post.assert_not_called()
+
+
+# 실제 게시 경로에는 선택한 가격표와 네일팁 12장, AI 고지가 포함됩니다.
+def test_publish_passes_all_selected_images_and_adds_notice():
+    handler = object.__new__(web.WebHandler)
+    handler.store = Mock()
+    handler.browser_owner = Mock(return_value="auth:test")
+    handler.session = Mock()
+    request_id = uuid4()
+    tips = [f"tip-{index}" for index in range(12)]
+    selected = [*tips[6:], "price", *tips[:6]]
+    handler.read_json = Mock(return_value={
+        "request_id": str(request_id), "caption": "문구\n\n#네일", "session_id": "chat", "image_ids": selected,
+    })
+    handler.store.instagram_publication.return_value = None
+    account = {"config_id": "config", "expires": float("inf")}
+    handler.store.instagram_account.return_value = account
+    handler.store.selected_images.return_value = {
+        "price": {"kind": "price_table", "content": b"price"},
+        **{tip: {"kind": "nail_tip", "content": tip.encode()} for tip in tips},
+    }
+    handler.send_instagram_post = Mock(return_value={"media_id": "published"})
+
+    assert handler.publish_instagram() == {"media_id": "published"}
+    handler.send_instagram_post.assert_called_once_with(
+        "auth:test", request_id, account, [image_id.encode() for image_id in selected],
+        "문구\n\n#네일\n\n이 게시글의 이미지는 AI로 생성되었으며, 실제 시술 결과와 다를 수 있습니다.",
+    )

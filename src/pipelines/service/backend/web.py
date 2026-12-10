@@ -32,6 +32,8 @@ from .retention import run_retention
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 MIB = 1024 * 1024
 SHOP_FIELDS = ("shop", "instagramId", "businessHours", "booking")
+INSTAGRAM_AI_NOTICE = "이 게시글의 이미지는 AI로 생성되었으며, 실제 시술 결과와 다를 수 있습니다."
+INSTAGRAM_CAPTION_LIMIT = 2200
 FIELDS = (*SHOP_FIELDS, "prompt")
 AD_REQUEST_RETENTION = 1800
 AD_CANCEL_PATH = re.compile(r"/api/ads/requests/([^/]+)/cancel")
@@ -562,7 +564,7 @@ class WebHandler(SimpleHTTPRequestHandler):
         content = self.call_ad_model(self.model.edit, image["content"], common_prompt, image_prompt) if self.model else sample_png(kind, 3 + version)
         return create_image(self.store, session_id, kind, content)
 
-    # 게시 순서대로 현재 사용자의 채팅 이미지 원본을 반환합니다.
+    # 게시 순서대로 현재 사용자의 채팅 이미지 종류와 원본을 반환합니다.
     def selected_post_images(self, session_id, image_ids):
         session = self.session(session_id)
         if not isinstance(image_ids, list) or not 1 <= len(image_ids) <= 13:
@@ -580,11 +582,14 @@ class WebHandler(SimpleHTTPRequestHandler):
     def copy(self):
         data = self.read_json()
         session, images = self.selected_post_images(data.get("session_id"), data.get("image_ids"))
+        tips = [image["content"] for image in images if image["kind"] == "nail_tip"]
+        if not 1 <= len(tips) <= 12:
+            raise ApiError("INVALID_INPUT", "네일팁 이미지를 1~12장 선택해 주세요.", field="image_ids")
         draft = json.loads(session["draft"])
         fields = draft.get("submittedFields") or json.loads(session["fields"])
         if self.model:
             shop_fields = {name: fields[name] for name in SHOP_FIELDS}
-            return self.model.copy(shop_fields, images)
+            return self.model.copy(shop_fields, tips)
         caption = (f'{fields["shop"]} 이달의 아트\n인스타그램 @{fields["instagramId"]}\n'
                    f'영업시간 {fields["businessHours"]}\n예약 {fields["booking"]}')
         return {"caption": caption, "hashtags": "#이달의아트 #네일아트"}
@@ -672,8 +677,13 @@ class WebHandler(SimpleHTTPRequestHandler):
     def publish_instagram(self):
         data = self.read_json()
         caption = data.get("caption")
-        if not isinstance(caption, str) or not 1 <= len(caption.strip()) <= 2200:
-            raise ApiError("INVALID_INPUT", "게시글 문구를 1~2200자로 입력해 주세요.", field="caption")
+        if not isinstance(caption, str) or not caption.strip():
+            raise ApiError("INVALID_INPUT", "게시글 문구를 입력해 주세요.", field="caption")
+        caption = f"{caption.strip()}\n\n{INSTAGRAM_AI_NOTICE}"
+        if len(caption) > INSTAGRAM_CAPTION_LIMIT:
+            limit = INSTAGRAM_CAPTION_LIMIT - len(INSTAGRAM_AI_NOTICE) - 2
+            raise ApiError("INVALID_INPUT", f"자동 고지를 포함할 수 있도록 게시글 문구를 {limit}자 이하로 줄여 주세요.",
+                           field="caption")
         try:
             request_id = UUID(str(data.get("request_id")))
         except ValueError as error:
@@ -686,7 +696,7 @@ class WebHandler(SimpleHTTPRequestHandler):
         account = self.store.instagram_account(owner)
         if not account or not account["config_id"] or account["expires"] <= time():
             raise ApiError("INSTAGRAM_NOT_CONNECTED", "마이페이지에서 인스타그램 계정을 연결해 주세요.", HTTPStatus.CONFLICT)
-        return self.send_instagram_post(owner, request_id, account, images, caption.strip())
+        return self.send_instagram_post(owner, request_id, account, [image["content"] for image in images], caption)
 
     # Meta가 파일을 읽는 동안만 임시 주소를 제공하고 마지막 발행은 한 번만 요청합니다.
     def send_instagram_post(self, owner, request_id, account, images, caption):

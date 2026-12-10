@@ -160,10 +160,10 @@ class ChatStore:
     # 선택 이미지의 소유 채팅을 제한하면서 파일을 한 쿼리로 읽습니다.
     def selected_images(self, chat_id, image_ids):
         rows = self.db.execute(
-            "SELECT id, content FROM onecut_web.images WHERE chat_id=%s AND id=ANY(%s)",
+            "SELECT id, kind, content FROM onecut_web.images WHERE chat_id=%s AND id=ANY(%s)",
             (chat_id, image_ids),
         ).fetchall()
-        return {row["id"]: row["content"] for row in rows}
+        return {row["id"]: row for row in rows}
 
     # 다운로드 가능한 이미지 버전을 추가합니다.
     def save_image(self, image_id, chat_id, kind, content):
