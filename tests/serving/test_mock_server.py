@@ -354,3 +354,104 @@ def test_mock_edited_price_table_is_still_a_price_table(api):
     edited_url = edit(api, [("imagePrompt", "배경만 밝게")], [price_table])[2]["result"]["url"]
     edited = request(api + edited_url)[2]
     assert edit(api, [("imagePrompt", "가격을 올려 주세요")], [edited])[0] == 400
+
+
+# ---------------------------------------------------------------- AI-04 중지 요청
+REQUEST_ID = "c139af41-16d1-40f8-b61e-bf60d4f1da34"
+
+
+def generate_with_id(api: str, request_id: str | None, prompt: str = PROMPT):
+    fields = [*STORE_FIELDS.items(), ("prompt", prompt)]
+    if request_id is not None:
+        fields.append(("requestId", request_id))
+    body, content_type = encode_form(fields, [make_png(1024, 1024)])
+    status, _, raw = request(api + "/generate", body, {"Content-Type": content_type})
+    return status, json.loads(raw)
+
+
+def edit_with_id(api: str, request_id: str | None):
+    fields = [("commonPrompt", "밝게")]
+    if request_id is not None:
+        fields.append(("requestId", request_id))
+    status, _, body = edit(api, fields)
+    return status, body
+
+
+def cancel(api: str, request_id: str):
+    status, _, raw = request(f"{api}/requests/{request_id}/cancel", b"", {})
+    return status, json.loads(raw)
+
+
+@pytest.mark.parametrize("send", [generate_with_id, edit_with_id])
+def test_request_id_is_accepted_and_optional_until_required(api, send):
+    assert send(api, str(uuid.uuid4()))[0] == 200
+    assert send(api, None)[0] == 200
+
+
+@pytest.mark.parametrize("send", [generate_with_id, edit_with_id])
+@pytest.mark.parametrize("request_id", ["abc", "", "c139af4116d140f8b61ebf60d4f1da34"])
+def test_bad_request_id_is_rejected_before_generation(api, send, request_id):
+    status, body = send(api, request_id)
+    assert (status, body["error"]["code"], body["error"]["field"]) == (400, "INVALID_REQUEST_ID", "requestId")
+
+
+@pytest.mark.parametrize("send", [generate_with_id, edit_with_id])
+def test_missing_request_id_is_rejected_once_required(api, monkeypatch, send):
+    monkeypatch.setattr(ApiHandler, "require_request_id", True)
+    status, body = send(api, None)
+    assert (status, body["error"]["code"], body["error"]["field"]) == (400, "INVALID_REQUEST_ID", "requestId")
+    assert send(api, str(uuid.uuid4()))[0] == 200
+
+
+def test_cancel_of_unknown_request_returns_404(api):
+    status, body = cancel(api, REQUEST_ID)
+    assert (status, body["error"]["code"], body["error"]["field"]) == (404, "REQUEST_NOT_FOUND", None)
+
+
+def test_cancel_with_bad_id_returns_400(api):
+    status, body = cancel(api, "not-a-uuid")
+    assert (status, body["error"]["code"], body["error"]["field"]) == (400, "INVALID_REQUEST_ID", "requestId")
+
+
+def test_cancel_stops_running_generation_and_original_ends_with_timeout(api, monkeypatch):
+    monkeypatch.setattr(generation, "MOCK_DELAY_SECONDS", 5)
+    outcome = {}
+    running = start_in_background(lambda: outcome.update(result=generate_with_id(api, REQUEST_ID)))
+    time.sleep(0.3)
+
+    started = time.monotonic()
+    assert cancel(api, REQUEST_ID) == (200, {"requestId": REQUEST_ID, "status": "cancelled"})
+    running.join()
+    assert time.monotonic() - started < 2
+    status, body = outcome["result"]
+    assert (status, body["error"]["code"], body["error"]["field"]) == (504, "TIMEOUT", None)
+    # 같은 ID로 다시 보내도 같은 응답
+    assert cancel(api, REQUEST_ID) == (200, {"requestId": REQUEST_ID, "status": "cancelled"})
+
+
+def test_cancel_of_queued_edit_ends_it_without_waiting_for_its_turn(api, monkeypatch):
+    monkeypatch.setattr(generation, "MOCK_DELAY_SECONDS", 3)
+    first = start_in_background(edit_with_id, api, str(uuid.uuid4()))
+    time.sleep(0.3)
+    outcome = {}
+    queued = start_in_background(lambda: outcome.update(result=edit_with_id(api, REQUEST_ID)))
+    time.sleep(0.3)
+
+    started = time.monotonic()
+    assert cancel(api, REQUEST_ID)[1]["status"] == "cancelled"
+    queued.join()
+    assert time.monotonic() - started < 1
+    assert outcome["result"][0] == 504
+    first.join()
+
+
+@pytest.mark.parametrize("prompt", [PROMPT, f"{PROMPT} {generation.FAILED_MARKER}"])
+def test_cancel_after_the_request_ended_is_already_finished(api, prompt):
+    generate_with_id(api, REQUEST_ID, prompt)
+    assert cancel(api, REQUEST_ID) == (200, {"requestId": REQUEST_ID, "status": "already_finished"})
+
+
+def test_request_id_is_forgotten_after_retention(api, monkeypatch):
+    generate_with_id(api, REQUEST_ID)
+    monkeypatch.setattr(common_generation, "RESULT_TTL_SECONDS", -1)
+    assert cancel(api, REQUEST_ID)[0] == 404

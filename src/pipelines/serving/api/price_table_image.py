@@ -77,13 +77,15 @@ def asks_label_change(judge, prompt: str) -> bool:
     return answer["changes_labels"]
 
 
-def edit_price_table(model, judge, table: PriceTable, prompt: str, individual: str) -> bytes:
+def edit_price_table(model, judge, table: PriceTable, prompt: str, individual: str, stop=lambda: None) -> bytes:
     """글자 없는 사진만 이미지 모델로 고친 뒤 같은 매장 이름과 가격을 다시 그린다.
 
     요청 판단(judge)이 틀려도 글자는 저장된 값으로 그리므로 바뀌지 않는다.
+    stop은 판단 호출과 이미지 호출 사이에 불러, 중지 요청(AI-04)이 왔으면 이미지 비용을 쓰기 전에 멈춘다.
     """
     if asks_label_change(judge, prompt):
         raise label_change_error(individual)
+    stop()
     _, clean = open_photo(model, table.clean_photo)
     edited = result_edit.edit_image(model, clean, prompt + KEEP_TIPS_EN)
     return price_table_png(edited, table.layout, model.a.ref_size)

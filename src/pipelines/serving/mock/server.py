@@ -15,7 +15,9 @@ from src.pipelines.serving.mock.generation import MockGenerator
 def main() -> None:
     parser = argparse.ArgumentParser(description="서빙 목업 API 서버")
     parser.add_argument("--port", type=int, default=8004)
-    serve(MockGenerator(), parser.parse_args().port, "목업 API")
+    parser.add_argument("--require-request-id", action="store_true", help="/generate·/edit에 requestId를 꼭 받는다. 웹 백엔드가 requestId를 보내는 버전을 배포한 뒤 켠다.")
+    args = parser.parse_args()
+    serve(MockGenerator(), args.port, "목업 API", args.require_request_id)
 
 
 if __name__ == "__main__":
