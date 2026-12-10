@@ -1,4 +1,6 @@
 """가격표: 세트마다 가격 배정 (순서 · 왼쪽/오른쪽 · 행 · 열 규칙) + 원본 팁 모음 사진에 매장명 · 가격 배지 그리기."""
+import math
+
 from PIL import Image, ImageDraw, ImageFont, ImageStat
 
 from nailshot.sheet import _price_font, sets_reading_order
@@ -12,7 +14,29 @@ SAME_COLUMN = 0.08          # 세트 가운데 x 가 이만큼(사진 폭 비율
 
 # ---------------------------------------------------------------------------------------------- 가격 배정
 def _tips(st):
-    return [t for t in st.get("tips", []) if "x" in t and "y" in t]
+    tips = st.get("tips", []) if isinstance(st, dict) else []
+    valid = []
+    for tip in tips if isinstance(tips, (list, tuple)) else []:
+        if not isinstance(tip, dict) or "x" not in tip or "y" not in tip:
+            continue
+        try:
+            x, y = float(tip["x"]), float(tip["y"])
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(x) and math.isfinite(y) and 0 <= x <= 1 and 0 <= y <= 1:
+            valid.append(tip)
+    return valid
+
+
+def _tip_length(st):
+    """팁 길이 비율을 읽고 누락·잘못된 값·무한대는 안전한 기본값으로 바꿔요."""
+    try:
+        length = float(st.get("tip_length") or 0.1)
+    except (AttributeError, TypeError, ValueError):
+        length = 0.1
+    if not math.isfinite(length):
+        length = 0.1
+    return max(0.02, min(1.0, length))
 
 
 def _set_center(st):
@@ -21,7 +45,7 @@ def _set_center(st):
     if not tips:
         return 0.5, 0.5, 0.1
     return (sum(float(t["x"]) for t in tips) / len(tips), sum(float(t["y"]) for t in tips) / len(tips),
-            max(0.02, float(st.get("tip_length") or 0.1)))
+            _tip_length(st))
 
 
 def _rows(xy):
@@ -206,13 +230,19 @@ def _draw_brand(d, brand, W, H):
 def _tip_extent(ts, W, H):
     """팁 가운데 · 끝 · 뿌리 점 -> 픽셀 x 목록, y 목록"""
     def cl(v):
-        return max(0.0, min(1.0, float(v)))
+        try:
+            value = float(v)
+        except (TypeError, ValueError):
+            return None
+        return max(0.0, min(1.0, value)) if math.isfinite(value) else None
     xs, ys = [], []
     for tip in ts:
         for xk, yk in (("x", "y"), ("ex", "ey"), ("bx", "by")):
             if xk in tip and yk in tip:
-                xs.append(cl(tip[xk]) * W)
-                ys.append(cl(tip[yk]) * H)
+                x, y = cl(tip[xk]), cl(tip[yk])
+                if x is not None and y is not None:
+                    xs.append(x * W)
+                    ys.append(y * H)
     return xs, ys
 
 
@@ -230,9 +260,19 @@ def _set_geom(st, W, H):
     ts = _tips(st)
     if not ts:
         return None
-    L = max(0.02, min(0.5, float(st.get("tip_length") or 0.1))) * H
+    # tip_length 는 이미지 높이에 대한 비율이다. 0.5로 제한하면 긴 팁의 경계가 실제보다
+    # 안쪽으로 잡힐 수 있으므로, 비정상 값만 0.02~1.0 범위로 제한한다.
+    L = _tip_length(st) * H
     xs, _ys = _tip_extent(ts, W, H)
-    half = 0.22 * L
+    widths = []
+    for tip in ts:
+        try:
+            width_ratio = float(tip.get("w") or 0)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if math.isfinite(width_ratio) and 0 < width_ratio <= 1:
+            widths.append(width_ratio * W / 2)
+    half = max(0.22 * L, max(widths, default=0)) + max(EDGE, 4)
     return {"cx": sum(float(t["x"]) for t in ts) / len(ts) * W, "cy": sum(float(t["y"]) for t in ts) / len(ts) * H,
             "left": min(xs) - half, "right": max(xs) + half, "L": L}
 

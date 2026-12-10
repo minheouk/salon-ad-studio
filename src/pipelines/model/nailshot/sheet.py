@@ -307,7 +307,11 @@ def _price_font(size):
             return ImageFont.truetype(f, size)
         except Exception:
             pass
-    return ImageFont.load_default()
+    # 기본 Pillow 글꼴도 요청한 크기에 맞춰 배지 측정과 실제 표시 크기를 일치시킨다.
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:  # 구형 Pillow 호환
+        return ImageFont.load_default()
 
 
 def _clamp01(v):
