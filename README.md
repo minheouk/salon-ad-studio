@@ -126,7 +126,7 @@ salon-ad-studio/
 ├── experiments/             실험 기록 (결과 요약과 비교 이미지)
 ├── notebooks/               실험용 노트북
 ├── scripts/                 실행 스크립트
-├── docs/                    📋 PM: 기획, 회의록, 평가, 보고서, 의사결정, 협업일지 링크, VM 가이드
+├── docs/                    📋 PM: 기획, 회의록, 평가, 보고서·협업일지 링크, 의사결정, VM 가이드
 │   └── agent_rules/         AI 코딩 도구가 지켜야 할 팀 공통 규칙과 변경 내역
 ├── src/
 │   ├── common/              🔒 공용 계약 (역할 사이에 주고받는 데이터 형식, 설정). 변경 시 PM 승인
@@ -235,5 +235,5 @@ flowchart LR
 
 | 항목 | 링크 |
 |---|---|
-| 최종 보고서 (PDF) | [원컷 네일 최종 보고서](https://drive.google.com/file/d/1KFzVv8rJN9TZhzCQv9wAGgdXGSQW4ELb/view?usp=drive_link) |
+| 최종 보고서 (PDF) | [원컷 네일 최종 보고서](https://drive.google.com/file/d/1LS_EXtYjeqwUzHsC5ycNsYQETzpv7w1x/view?usp=drive_link) |
 | 팀원별 협업일지 | [구글 스프레드시트](https://docs.google.com/spreadsheets/d/1Gq1RQk4qV6kTQ1wXB9Nm6bv7rmOhzlI-mEImGI363m8/edit?gid=1495769946#gid=1495769946) |
