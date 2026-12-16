@@ -163,5 +163,5 @@ python -m pytest -q tests     # 테스트
 
 | 항목 | 링크 |
 |---|---|
-| 최종 보고서 (PDF) | 추가 예정 |
+| 최종 보고서 (PDF) | [원컷 네일 최종 보고서](https://drive.google.com/file/d/1KFzVv8rJN9TZhzCQv9wAGgdXGSQW4ELb/view?usp=drive_link) |
 | 팀원별 협업일지 | [구글 스프레드시트](https://docs.google.com/spreadsheets/d/1Gq1RQk4qV6kTQ1wXB9Nm6bv7rmOhzlI-mEImGI363m8/edit?gid=1495769946#gid=1495769946) |
