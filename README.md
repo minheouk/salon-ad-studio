@@ -235,5 +235,5 @@ flowchart LR
 
 | 항목 | 링크 |
 |---|---|
-| 최종 보고서 (PDF) | [원컷 네일 최종 보고서](https://drive.google.com/file/d/1LS_EXtYjeqwUzHsC5ycNsYQETzpv7w1x/view?usp=drive_link) |
-| 팀원별 협업일지 | [구글 스프레드시트](https://docs.google.com/spreadsheets/d/1Gq1RQk4qV6kTQ1wXB9Nm6bv7rmOhzlI-mEImGI363m8/edit?gid=1495769946#gid=1495769946) |
+| 최종 보고서 (PDF) | [docs/report.md](docs/report.md) |
+| 팀원별 협업일지 | [docs/journals.md](docs/journals.md) |
